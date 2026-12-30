@@ -332,6 +332,11 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
       <label id="impIncL" style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" id="impInc" checked style="width:22px;min-height:22px;margin:0"><span id="impIncT"></span></label>
       <div class="row"><button type="button" id="impGo" style="font-weight:700">Add to my check book</button><button type="button" id="impNo">Cancel</button></div></div>
     <p id="impM" role="status" style="margin:8px 0 18px"></p>
+    <h2>Start over</h2>
+    <p class="note" style="margin-top:-8px">Erases every logged day and every balance, on all your devices. Your bills, income, accounts and one-time costs stay. A backup file is saved first.</p>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0;color:var(--ink)"><input type="checkbox" id="freshAvg" style="width:22px;min-height:22px;margin:0;flex:none"><span>First, turn my real averages into the plan for lines with no amount (groceries, eating out and so on), so the forecast doesn't treat them as $0</span></label>
+    <div class="row"><button type="button" id="freshGo">Start my check book over</button></div>
+    <p id="freshM" role="status" style="margin:8px 0 18px"></p>
     <details><summary>Backup, sample numbers and reset</summary>
       <p class="note">The backup text holds everything, including your check book.</p>
       <div class="row"><button type="button" id="bkCopy">Copy backup</button><button type="button" id="bkRestore">Restore from text below</button></div>
@@ -595,6 +600,9 @@ $('goalP').addEventListener('input',e=>{S.goal=e.target.value;save();const v=e.t
    The database rules let a signed-in user read and write only their own users/{uid}. ---------- */
 const canon=o=>o&&typeof o==='object'?Array.isArray(o)?'['+o.map(canon).join()+']':'{'+Object.keys(o).filter(k=>o[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join()+'}':JSON.stringify(o??null);
 const plain=o=>JSON.parse(JSON.stringify(o));
+/* what this device and the cloud last agreed on. Anything here that still matches it was only waiting for news;
+   anything that differs was changed on this device and hasn't been sent. */
+const BKEY=u=>'budgetForecast.base.'+u,setBase=()=>{if(CL.user)try{localStorage.setItem(BKEY(CL.user.uid),JSON.stringify(CL.last))}catch(e){}};
 const blank=(T,L)=>!T||!T.bills.some(b=>num(b.amt))&&!T.accounts.some(a=>num(a.bal))&&!Object.keys(L||{}).length;
 CL={user:null,ready:false,fail:false,merged:false,err:null,got:{},R:{s:null,d:{}},last:{s:'',d:{}},t:0,busy:0,stop:[],stale:false,
   push(){if(!CL.user||!CL.merged||DEMO)return;clearTimeout(CL.t);CL.t=setTimeout(()=>{CL.t=0;CL.flush()},400);ui()},
@@ -602,15 +610,19 @@ CL={user:null,ready:false,fail:false,merged:false,err:null,got:{},R:{s:null,d:{}
     if(s!==CL.last.s){ops.push(FBS.set(u,'budget','state',plain(S)));CL.last.s=s}
     for(const d in LOG){const c=canon(LOG[d]);if(c!==CL.last.d[d]){ops.push(FBS.set(u,'budgetDays',d,plain(LOG[d])));CL.last.d[d]=c}}
     for(const d in CL.last.d)if(!(d in LOG)){ops.push(FBS.del(u,'budgetDays',d));delete CL.last.d[d]}
-    if(!ops.length){ui();return}CL.busy++;ui();Promise.all(ops).then(()=>{CL.err=null},e=>{CL.err=(e&&e.code)||String(e)}).finally(()=>{CL.busy--;ui()})},
+    setBase();if(!ops.length){ui();return}CL.busy++;ui();Promise.all(ops).then(()=>{CL.err=null},e=>{CL.err=(e&&e.code)||String(e)}).finally(()=>{CL.busy--;ui()})},
   apply(){if(DEMO||CL.t||!CL.got.budget||!CL.got.budgetDays)return;const{s,d}=CL.R;
     if(!CL.merged){if(CL.got.budget!=='server'||CL.got.budgetDays!=='server')return;
-      const mine=blank(S,LOG),theirs=blank(s,d);
+      const mine=blank(S,LOG),theirs=blank(s,d),base=read(BKEY(CL.user.uid)),wiped=s&&num(s.resetAt)>num(S.resetAt);
+      if(wiped){S=norm(plain(s));LOG=plain(d)} /* started over on another device: nothing old comes back */
+      else if(base){ /* synced before: send what changed here, take everything else, deletions included */
+        const L=plain(d);for(const k in LOG)if(canon(LOG[k])!==base.d[k])L[k]=LOG[k];for(const k in base.d)if(!(k in LOG)&&k in d&&canon(d[k])===base.d[k])delete L[k];LOG=L;
+        if(s&&canon(S)===base.s)S=norm(plain(s))}
       /* first time on this device: the cloud copy wins unless it's empty. What was here is kept as a local backup. */
-      if(!theirs){if(!mine)try{localStorage.setItem(KEY+'.beforeSync',JSON.stringify({...S,log:LOG}))}catch(e){}LOG={...LOG,...plain(d)};S=norm(plain(s||S))}
+      else if(!theirs){if(!mine)try{localStorage.setItem(KEY+'.beforeSync',JSON.stringify({...S,log:LOG}))}catch(e){}LOG={...LOG,...plain(d)};S=norm(plain(s||S))}
       CL.merged=true;CL.last={s:s?canon(s):'',d:Object.fromEntries(Object.entries(d).map(([k,v])=>[k,canon(v)]))};CL.show();CL.flush();return}
     CL.last={s:canon(s),d:Object.fromEntries(Object.entries(d).map(([k,v])=>[k,canon(v)]))};
-    if(s&&(canon(s)!==canon(S)||canon(d)!==canon(LOG))){S=norm(plain(s));LOG=plain(d);CL.show()}ui()},
+    if(s&&(canon(s)!==canon(S)||canon(d)!==canon(LOG))){S=norm(plain(s));LOG=plain(d);CL.show()}setBase();ui()},
   /* don't pull a field out from under someone typing */
   show(){calc();keep();const a=document.activeElement;if(a&&a.matches('main input')&&a.value!==''){CL.stale=true;head();return}CL.stale=false;loadAll();head();if(!location.hash)route();ui()},
   start(u){CL.end();CL.user=u;for(const c of['budget','budgetDays'])CL.stop.push(FBS.listen(u.uid,c,q=>{const m={};q.docs.forEach(x=>m[x.id]=x.data());if(c==='budget')CL.R.s=m.state||null;else CL.R.d=m;
@@ -818,12 +830,14 @@ ro.observe($('chartBox'));new ResizeObserver(()=>{if(cur==='utilization')drawUti
 let IMP=null,UNDO=null;
 const same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
 $('impF').onchange=async e=>{const f=e.target.files[0];if(!f)return;IMP=null;$('impM').textContent='';
-  try{const p=JSON.parse(await f.text());if(p.kind!=='budget-checkbook'||!p.days)throw 0;IMP=p}catch(x){$('impP').hidden=true;$('impM').textContent="That isn't a check book file.";return}
+  try{const p=JSON.parse(await f.text());if(Array.isArray(p.bills)&&Array.isArray(p.accounts)){IMP={backup:p};$('impT').innerHTML=`<b>This is a full backup</b> with ${Object.keys(p.log||{}).length} logged days. Loading it replaces everything here, on all your devices.`;$('impIncL').hidden=true;$('impGo').textContent='Replace everything with this backup';$('impP').hidden=false;return}
+    if(p.kind!=='budget-checkbook'||!p.days)throw 0;IMP=p;$('impGo').textContent='Add to my check book'}catch(x){$('impP').hidden=true;$('impM').textContent="That isn't a check book file.";return}
   const k=Object.keys(IMP.days).sort(),o=k.flatMap(d=>IMP.days[d].out||[]),i=k.flatMap(d=>IMP.days[d].in||[]),fresh_=(IMP.lines||[]).filter(l=>!S.bills.some(b=>same(b.name,l.name)||(l.was&&same(b.name,l.was)))),t=a=>a.reduce((q,x)=>q+num(x.amt),0);
   $('impT').innerHTML=`<b>${fmtD(D(k[0]),1)} to ${fmtD(D(k[k.length-1]),1)}</b><br>${o.length} purchases, ${money(t(o),1)}<br>${i.length} deposits, ${money(t(i),1)}${fresh_.length?`<br>New lines: ${fresh_.map(l=>esc(l.name)).join(', ')}`:''}`;
   $('impIncL').hidden=!IMP.income;$('impIncT').textContent=IMP.incomeNote||'Use the income settings in this file';$('impP').hidden=false};
 $('impNo').onclick=()=>{IMP=null;$('impP').hidden=true;$('impF').value=''};
 $('impGo').onclick=()=>{if(!IMP)return;UNDO=JSON.stringify({S,LOG});
+  if(IMP.backup){const{log,...st}=IMP.backup;S=norm(st);S.resetAt=Date.now();LOG=log||{};IMP=null;$('impP').hidden=true;$('impF').value='';save();loadAll();head();$('impM').textContent='Backup restored.';return}
   for(const d in LOG){const x=LOG[d],had=(x.in||[]).concat(x.out||[]).some(q=>q.imp);if(!had&&!x.impDone)continue;x.in=(x.in||[]).filter(q=>!q.imp);x.out=(x.out||[]).filter(q=>!q.imp);if(x.impDone){delete x.impDone;x.done=false}
     if(!known(x)&&!Object.values(x.bal||{}).some(v=>v!==''&&v!=null))delete LOG[d]}
   const id={once:ONCE};
@@ -839,10 +853,23 @@ $('impGo').onclick=()=>{if(!IMP)return;UNDO=JSON.stringify({S,LOG});
   $('impM').innerHTML=`Added ${n} days. <button type="button" id="impU" style="min-height:36px;padding:4px 12px;font-size:14px;margin-left:8px">Undo</button>`;
   $('impU').onclick=()=>{const u=JSON.parse(UNDO);S=u.S;LOG=u.LOG;UNDO=null;save();loadAll();$('impM').textContent='Undone.'}};
 
+/* ---------- start the check book over, keeping the setup ---------- */
+const download=(name,text)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
+let freshArm=0;$('freshGo').onclick=()=>{const b=$('freshGo');
+  if(DEMO){$('freshM').textContent='These are sample numbers. Reload the page first.';return}
+  if(CL.user&&(!CL.merged||!navigator.onLine)){$('freshM').textContent='Wait until the top of the page says Synced, then try again.';return}
+  const n=Object.keys(LOG).length;
+  if(!freshArm){freshArm=1;b.textContent=`Tap again to erase ${n} logged day${n===1?'':'s'}`;setTimeout(()=>{freshArm=0;b.textContent='Start my check book over'},6000);return}
+  freshArm=0;b.textContent='Start my check book over';const was=JSON.stringify({...S,log:LOG});download(`budget-backup-${iso(today())}.json`,was);
+  let filled=0;if($('freshAvg').checked)for(const q of S.bills){const r=ACT.lines[q.id];if(!num(q.amt)&&r>12){q.int='weekly';q.amt=(r/52).toFixed(2);filled++}}
+  LOG={};for(const a of S.accounts)a.bal='';delete S.balDate;S.resetAt=Date.now();save();loadAll();head();
+  $('freshM').innerHTML=`Done. Your check book is empty${filled?`, and ${filled} lines now have a plan from your real averages`:''}. <button type="button" id="freshU" style="min-height:36px;padding:4px 12px;font-size:14px;margin-left:8px">Undo</button>`;
+  $('freshU').onclick=()=>{const{log,...st}=JSON.parse(was);S=norm(st);S.resetAt=Date.now();LOG=log;save();loadAll();head();$('freshM').textContent='Everything is back.'}};
+
 /* ---------- backup / sample / reset ---------- */
 $('bkCopy').onclick=async()=>{const t=JSON.stringify({...S,log:LOG});$('bk').value=t;try{await navigator.clipboard.writeText(t);$('bkMsg').textContent='Backup copied.'}catch(e){$('bk').select();$('bkMsg').textContent='Selected. Copy it from the box.'}};
 const loadAll=()=>{loadIncome();renderAccts();renderIncome();renderBills();renderOnce();if(cur==='today')renderToday();if(cur==='utilization')renderUtil();if(cur==='summary')renderSummary()};
-$('bkRestore').onclick=()=>{try{const p=JSON.parse($('bk').value);if(!Array.isArray(p.bills)||!Array.isArray(p.accounts))throw 0;const{log,...st}=p;DEMO=false;S=norm({...fresh(),six:0,...st});LOG=log&&typeof log==='object'?log:{};save();loadAll();$('bkMsg').textContent='Restored.'}catch(e){$('bkMsg').textContent="That doesn't look like a backup from this app."}};
+$('bkRestore').onclick=()=>{try{const p=JSON.parse($('bk').value);if(!Array.isArray(p.bills)||!Array.isArray(p.accounts))throw 0;const{log,...st}=p;DEMO=false;S=norm({...fresh(),six:0,...st});S.resetAt=Date.now();LOG=log&&typeof log==='object'?log:{};save();loadAll();$('bkMsg').textContent='Restored.'}catch(e){$('bkMsg').textContent="That doesn't look like a backup from this app."}};
 $('sample').onclick=()=>{
   DEMO=true;S=fresh();LOG={};const t0=today(),A={Rent:1180,'Gas (utility)':40,Electricity:60,"Renter's insurance":13,Parking:90,Internet:55,Phone:65,'Car insurance':65,'Car upkeep':24,'Gas for the car':30,Groceries:85,Medications:20,'Gym membership':40,Streaming:15,'Cloud storage':2.99};
   for(const b of S.bills)if(A[b.name])b.amt=String(A[b.name]);
@@ -859,7 +886,7 @@ $('sample').onclick=()=>{
   save();loadAll();ui();$('bkMsg').textContent='Showing sample numbers. Nothing here is saved. Reload the page to get your own back.';
 };
 let armed=0;$('reset').onclick=()=>{if(!armed){armed=1;$('reset').textContent=CL&&CL.user?'Tap again to erase it on every device':'Tap again to erase';setTimeout(()=>{armed=0;$('reset').textContent='Erase everything'},4000);return}
-  armed=0;$('reset').textContent='Erase everything';if(DEMO){location.reload();return}S=fresh();LOG={};save();loadAll();$('bkMsg').textContent='Everything erased.'};
+  armed=0;$('reset').textContent='Erase everything';if(DEMO){location.reload();return}S=fresh();LOG={};S.resetAt=Date.now();save();loadAll();$('bkMsg').textContent='Everything erased.'};
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(cur==='summary')renderSummary();if(cur==='utilization')renderUtil();if(cur==='bills')renderBills()});
 new MutationObserver(()=>{if(cur==='summary')renderSummary();if(cur==='bills')renderBills()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 
