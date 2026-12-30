@@ -1,0 +1,222 @@
+/* Budget math, shared by the Budget Spot Checker and the kitchen dashboard.
+   Pure functions, no page and no private data in here: everything comes in as
+     S     the saved setup: accounts, income, bills, one-time costs, rideshare, goal
+     days  the check book, one record per date:
+           {in:[{id,src,amt}], out:[{id,bill,amt,note}], done:true|false, bal:{accountId:amount}}
+   A day is "known" once anything is logged on it or it is marked done. A day that isn't
+   known is treated as unknown, never as $0. */
+
+export const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+export const D = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+export const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+export const addD = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+export const addM = (d, n) => { const y = d.getFullYear(), m = d.getMonth() + n, last = new Date(y, m + 1, 0).getDate(); return new Date(y, m, Math.min(d.getDate(), last)); };
+export const diff = (a, b) => Math.round((b - a) / 864e5);
+export const dim = (y, m) => new Date(y, m + 1, 0).getDate();
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const sum = a => a.reduce((t, x) => t + x, 0);
+
+export const INT = { weekly: ['Weekly', 52], monthly: ['Monthly', 12], quarterly: ['Quarterly', 4], semiannual: ['Every 6 months', 2], annual: ['Yearly', 1] };
+export const STEP = { quarterly: 3, semiannual: 6, annual: 12 };
+export const PER = { weekly: 52, biweekly: 26, semimonthly: 24, monthly: 12 };
+
+/* ---------- take-home pay ---------- */
+const FED = [[12400, .10], [50400, .12], [105700, .22], [201775, .24], [256225, .32], [640600, .35], [Infinity, .37]];
+const NE = [[4130, .0246], [24760, .0351], [Infinity, .0455]];
+const brk = (t, B) => { let tax = 0, lo = 0; for (const [hi, r] of B) { if (t > lo) tax += (Math.min(t, hi) - lo) * r; lo = hi; } return tax; };
+export function taxes(g) {
+  const fed = brk(Math.max(0, g - 16100), FED), ss = .062 * Math.min(g, 184500), med = .0145 * g + .009 * Math.max(0, g - 200000);
+  const ne = Math.max(0, brk(Math.max(0, g - 8850), NE) - 176);
+  return { g, fed, ss, med, ne, net: g - fed - ss - med - ne };
+}
+export function hourlyGross(S) { const r = num(S.income.rate), h = num(S.income.hours); return 52 * (r * Math.min(h, 40) + 1.5 * r * Math.max(0, h - 40)); }
+export function income(S) {
+  const I = S.income, per = PER[I.freq]; let t = null, net;
+  if (I.mode === 'net') { const a = num(I.net); net = I.netPer === 'year' ? a : I.netPer === 'week' ? a * 52 : a * per; }
+  else { t = taxes(I.mode === 'salary' ? num(I.salary) : hourlyGross(S)); net = t.net; }
+  return { t, net, check: net / per, per };
+}
+
+/* ---------- schedules ---------- */
+/* is bill b due on day d? (whether or not it has an amount) */
+export function dueOn(b, d) {
+  if (b.int === 'weekly') return d.getDay() === +b.dow;
+  if (b.int === 'monthly') return d.getDate() === Math.min(28, Math.max(1, +b.dom || 1));
+  if (!b.next) return false;
+  const a = D(b.next), m = (d.getFullYear() - a.getFullYear()) * 12 + d.getMonth() - a.getMonth();
+  return m >= 0 && m % STEP[b.int] === 0 && d.getDate() === Math.min(a.getDate(), dim(d.getFullYear(), d.getMonth()));
+}
+export function payOn(d, I) {
+  if (I.freq === 'semimonthly') return d.getDate() === 15 || d.getDate() === dim(d.getFullYear(), d.getMonth());
+  if (!I.next) return false;
+  const a = D(I.next), k = diff(a, d); if (k < 0) return false;
+  if (I.freq === 'weekly') return k % 7 === 0;
+  if (I.freq === 'biweekly') return k % 14 === 0;
+  return d.getDate() === Math.min(a.getDate(), dim(d.getFullYear(), d.getMonth()));
+}
+export const planYear = b => num(b.amt) * INT[b.int][1];
+
+/* ---------- check book ---------- */
+export const ONCE = 'once'; /* a one-off purchase: counted at face value over a year, never multiplied up */
+export const RS = { days: 5, pen: 10, dow: 2 }; /* rideshare defaults: days a week, % off per day missed, payout Tuesday */
+export const known = x => !!x && !!(x.done || (x.in || []).length || (x.out || []).length);
+
+/* totals by date, so estimates for many dates are quick */
+export function book(days) {
+  const B = { known: new Set(), out: {}, rs: {}, checks: [], other: {}, once: {}, first: null, last: null };
+  for (const d of Object.keys(days || {}).sort()) {
+    const x = days[d]; if (!known(x)) continue;
+    B.known.add(d); B.first ??= d; B.last = d;
+    for (const o of x.out || []) { const a = num(o.amt); if (!a) continue;
+      if (o.bill === ONCE || !o.bill) B.once[d] = (B.once[d] || 0) + a; else (B.out[o.bill] ??= {})[d] = (B.out[o.bill][d] || 0) + a; }
+    for (const i of x.in || []) { const a = num(i.amt); if (!a) continue;
+      if (i.src === 'rideshare') B.rs[d] = (B.rs[d] || 0) + a;
+      else if (i.src === 'job') B.checks.push([d, a]);
+      else if (i.src === 'other') B.other[d] = (B.other[d] || 0) + a; /* 'payout' only matters to the balance check */ }
+  }
+  return B;
+}
+/* sum of a {date: amount} map after `a` and up to `b` */
+const within = (m, a, b) => { let t = 0; const A = iso(a), Z = iso(b); for (const d in m || {}) if (d > A && d <= Z) t += m[d]; return t; };
+const knownIn = (B, a, b) => { let n = 0; for (let d = addD(a, 1); d <= b; d = addD(d, 1)) if (B.known.has(iso(d))) n++; return n; };
+
+/* What one bill line really costs per year, as of date d.
+   Fixed monthly bills: the last three due dates, each at what was logged for it, or the
+   planned amount where nothing was. Always exactly three rents, never two or four.
+   Everything else that recurs: spending over the last three months, with the plan standing
+   in for days that weren't logged. The plan's say on those days fades out by 60 logged days
+   (30 for a line that has no plan). */
+export function lineYear(b, B, d) {
+  const plan = planYear(b), log = B.out[b.id], start = addM(d, -3);
+  if (!log) return plan && b.int === 'weekly' && B.first ? flexible(0) : plan;
+  if (num(b.amt) && b.int === 'monthly') {
+    const dom = Math.min(28, Math.max(1, +b.dom || 1)), dues = [];
+    let u = new Date(d.getFullYear(), d.getMonth(), dom); if (u > d) u = addM(u, -1);
+    for (let k = 0; k < 3; k++) { dues.push([u, null]); u = addM(u, -1); }
+    for (const p in log) { const pd = D(p); if (pd > d) continue;
+      let best = null; for (const q of dues) { const g = Math.abs(diff(q[0], pd)); if (g <= 15 && (!best || g < Math.abs(diff(best[0], pd)))) best = q; }
+      if (best) best[1] = (best[1] || 0) + log[p]; }
+    return sum(dues.map(q => q[1] ?? num(b.amt))) * 4;
+  }
+  if (num(b.amt) && STEP[b.int]) { const f = INT[b.int][1], got = within(log, addD(d, -Math.round(365 / f)), d); return got ? got * f : plan; }
+  return flexible(within(log, start, d));
+  function flexible(spent) {
+    const n = diff(start, d), k = knownIn(B, start, d); if (!k) return plan;
+    const w = clamp01(k / (num(b.amt) ? 60 : 30)), gap = (1 - w) * plan / 365 + w * spent / k;
+    return (spent + (n - k) * gap) / n * 365;
+  }
+}
+
+/* Best current estimate of yearly income and spending, as of date d. */
+export function estimate(S, B, d) {
+  const lines = {}; let exp = 0;
+  for (const b of S.bills) exp += lines[b.id] = lineYear(b, B, d);
+  const once = within(B.once, addM(d, -12), d); exp += once;
+  /* paychecks: the last three logged in 45 days, else the Income page */
+  const inc = income(S), recent = B.checks.filter(([k]) => k <= iso(d) && D(k) > addD(d, -45)).slice(-3);
+  const job = recent.length ? sum(recent.map(c => c[1])) / recent.length * inc.per : inc.net;
+  /* rideshare: a two-week window, short on purpose. Two whole weeks, so a normal rest day doesn't swing it. */
+  const R = { ...RS, ...(S.rs || {}) }, target = Math.max(0, Math.min(7, num(R.days))), planD = num(R.avg) * target / 7;
+  const live = iso(d) === iso(today()) && !B.known.has(iso(d)), e = live ? addD(d, -1) : d; /* today counts once it's logged */
+  const s14 = addD(e, -14), k14 = knownIn(B, s14, e), got = within(B.rs, s14, e), w = k14 / 14;
+  const rs = (k14 ? (got + (14 - k14) * ((1 - w) * planD + w * got / k14)) / 14 : planD) * 365;
+  /* the push: every driving day missed in the last seven takes another `pen` percent off.
+     A day that wasn't logged counts as missed here, so skipping the log doesn't dodge it. */
+  let drove = 0; for (let i = 0; i < 7; i++) if (B.rs[iso(addD(e, -i))]) drove++;
+  const seen = B.first ? Math.max(0, Math.min(7, diff(D(B.first), e) + 1)) : 0;
+  const missed = Math.max(0, Math.floor(target * seen / 7) - drove), penalty = 1 - (1 - clamp01(num(R.pen) / 100)) ** missed;
+  const other = within(B.other, addM(d, -12), d);
+  const incTrue = job + rs + other, incPushed = job + rs * (1 - penalty) + other;
+  return { exp, once, lines, job, rs, other, inc: incTrue, incPushed, drove, target, missed, penalty, util: incPushed > 0 ? exp / incPushed * 100 : null };
+}
+/* utilization for every day from the first logged day (or `from`) through `to` */
+export function utilSeries(S, B, from, to) {
+  if (!B.first) return [];
+  const out = []; let d = D(B.first); if (d < from) d = from;
+  for (; d <= to; d = addD(d, 1)) out.push({ d, u: estimate(S, B, d).util });
+  return out;
+}
+
+/* ---------- accounts ---------- */
+export const RANK = { checking: 0, savings: 1, mm: 2 };
+export const capOf = a => a.type === 'mm' ? Infinity : (a.max === '' || a.max == null ? 1000 : num(a.max));
+export const yld = a => a.type !== 'mm' ? 0 : (a.yld === '' || a.yld == null ? 3.5 : num(a.yld)) / 100;
+/* card APR: blank = 29.99%, a common ceiling (penalty) rate; several cards blend by balance */
+const aprOf = a => (a.apr === '' || a.apr == null ? 29.99 : num(a.apr)) / 100;
+export function cardApr(S) { const c = S.accounts.filter(a => a.type === 'cc'); if (!c.length) return .2999; const w = sum(c.map(a => Math.abs(num(a.bal)))); return w ? sum(c.map(a => Math.abs(num(a.bal)) * aprOf(a))) / w : aprOf(c[0]); }
+export const cash = S => sum(S.accounts.map(x => x.type === 'cc' ? 0 : num(x.bal)));
+export const owed = S => sum(S.accounts.map(x => x.type === 'cc' ? Math.abs(num(x.bal)) : 0));
+
+/* ---------- day-by-day forecast ----------
+   Pay goes to checking; spending draws checking, then savings, then money market, then the card.
+   At the end of each day, checking above its maximum pays the card first, and only what's left moves on
+   to savings. Savings never pays the card. With a money market, cash above every maximum pays it too.
+   `E` is an estimate(): bill lines use real spending where there is any.
+   S.balDate says the balances are as of the END of that day, so anything due since then is still applied
+   and nothing up to then is counted twice. `extra` = additional take-home a month. */
+export function forecast(S, E, days, evDays, extra = 0) {
+  const t0 = today(), inc = income(S), I = S.income, out = [], apr = cardApr(S);
+  const base = S.balDate && S.balDate <= iso(t0) && diff(D(S.balDate), t0) <= 45 ? addD(D(S.balDate), 1) : t0;
+  const check = E.job / inc.per, R = { ...RS, ...(S.rs || {}) }, rsWk = E.rs / 52;
+  const hasPay = check > 0 && (I.freq === 'semimonthly' || !!I.next), xc = extra * 12 / inc.per;
+  /* each line's amount per due date; lines with no schedule or no planned amount are spread evenly over every day */
+  const dated = [], free = []; let drip = 0;
+  for (const b of S.bills) { const y = E.lines[b.id]; if (!(y > 0)) continue;
+    if (!num(b.amt)) { drip += y / 365; free.push([b, y / 365]); } else if (STEP[b.int] && !b.next) continue; else dated.push([b, y / INT[b.int][1]]); }
+  const A = S.accounts.filter(a => a.type !== 'cc').map(a => ({ type: a.type, bal: num(a.bal), r: yld(a), cap: capOf(a), cur: 0, prev: 0 }));
+  if (!A.length) A.push({ type: 'checking', bal: 0, r: 0, cap: Infinity, cur: 0, prev: 0 });
+  const order = [...A].sort((a, b) => RANK[a.type] - RANK[b.type]), home = order[0], last = order[order.length - 1];
+  const single = order.length === 1; last.cap = Infinity;
+  const floor = single ? Math.max(capOf(S.accounts.find(a => a.type !== 'cc') || { max: 1000 }), 0) : sum(order.slice(0, -1).map(x => x.cap));
+  let card = owed(S), short = 0;
+  const pay = (from, most) => { const p = Math.min(card, Math.max(0, most), Math.max(0, from.bal)); if (p < .005) return 0; from.bal -= p; card -= p; if (card < .005) card = 0; return p; };
+  const checkings = order.filter(a => a.type === 'checking');
+  /* assume the balance sat there all month so far (and all last month if the 3rd hasn't come) */
+  for (const a of A) if (a.r && a.bal > 0) { const dr = a.bal * a.r / 365; a.cur = dr * (t0.getDate() - 1); if (t0.getDate() <= 3) a.prev = dr * dim(t0.getFullYear(), t0.getMonth() - 1); }
+  const spend = v => { for (const a of order) { if (v <= 0) break; if (a.bal > 0) { const t = Math.min(a.bal, v); a.bal -= t; v -= t; } } if (v > .005) { card += v; short += v; } };
+  for (let i = Math.min(0, diff(t0, base)); i <= days; i++) {
+    const d = addD(t0, i), act = d >= base, ev = [], keep = i >= 0 && i <= evDays; let int = 0, cint = 0; short = 0;
+    if (act) {
+      if (i > 0 && d.getDate() === 1) for (const a of A) { a.prev += a.cur; a.cur = 0; }
+      if (hasPay && payOn(d, I)) { home.bal += check + xc; if (keep) ev.push(['Paycheck', check + xc]); }
+      else if (!hasPay && extra && d.getDate() === 1) home.bal += extra;
+      if (rsWk > .005 && d.getDay() === +R.dow) { home.bal += rsWk; if (keep) ev.push(['Rideshare payout', rsWk]); }
+      for (const [b, a] of dated) if (dueOn(b, d)) { spend(a); if (keep) ev.push([b.name || 'Bill', -a]); }
+      if (drip) spend(drip);
+      const ds = iso(d); for (const o of S.once) if (o.date === ds && num(o.amt)) { spend(num(o.amt)); if (keep) ev.push([o.name || 'One-time cost', -num(o.amt)]); }
+      if (d.getDate() === 3) for (const a of A) if (a.prev) { a.bal += a.prev; int += a.prev; a.prev = 0; }
+      let paid = 0;
+      if (card > 0) for (const a of checkings) paid += pay(a, a.bal - (a === last ? floor : a.cap));
+      for (let k = 0; k < order.length - 1; k++) { const a = order[k]; if (a.bal > a.cap) { order[k + 1].bal += a.bal - a.cap; a.bal = a.cap; } }
+      if (card > 0 && last.type === 'mm') paid += pay(last, sum(A.map(x => x.bal)) - floor);
+      if (paid && keep) ev.push(['Credit card payment', -paid]);
+      if (card > 0) { cint = card * apr / 365; card += cint; }
+      if (short && keep) ev.push([`Out of cash: $${short.toFixed(2)} put on the card`, null]);
+      if (int && keep) ev.push(['Money market interest', int]);
+      for (const a of A) if (a.r && a.bal > 0) a.cur += a.bal * a.r / 365;
+    }
+    if (i < 0) continue;
+    const parts = { checking: 0, savings: 0, mm: 0 }; let bal = 0, mmY = 0;
+    for (const a of A) { parts[a.type] += a.bal; bal += a.bal; if (a.r && a.bal > 0) mmY += a.bal * a.r; }
+    out.push({ d, bal, ev, int, parts, card: -card, short, cint, mmY });
+  }
+  return out;
+}
+/* index of the last day the card still carries a balance, or -1 */
+export const lastDebt = G => { for (let i = G.length - 1; i >= 0; i--) if (G[i].card < -.005) return i; return -1; };
+
+/* ---------- "does it add up?" ----------
+   Compares how far cash minus cards really moved between the two latest end-of-day balances with what was
+   logged in between. Rideshare counts when the payout lands, not when it was earned. */
+export function balanceCheck(S, days, upTo) {
+  const ids = S.accounts.map(a => a.id), sign = Object.fromEntries(S.accounts.map(a => [a.id, a.type === 'cc' ? -1 : 1]));
+  const full = Object.keys(days).filter(d => d <= upTo && days[d].bal && ids.every(i => days[d].bal[i] !== '' && days[d].bal[i] != null)).sort();
+  if (full.length < 2) return null;
+  const [a, b] = full.slice(-2), net = d => sum(ids.map(i => sign[i] * Math.abs(num(days[d].bal[i])) * (sign[i] > 0 && num(days[d].bal[i]) < 0 ? -1 : 1)));
+  let logged = 0, unknown = 0;
+  for (let d = addD(D(a), 1); d <= D(b); d = addD(d, 1)) { const x = days[iso(d)]; if (!known(x)) { unknown++; continue; }
+    logged += sum((x.in || []).filter(i => i.src !== 'rideshare').map(i => num(i.amt))) - sum((x.out || []).map(o => num(o.amt))); }
+  const moved = net(b) - net(a);
+  return { from: a, to: b, moved, logged, gap: moved - logged, unknown };
+}

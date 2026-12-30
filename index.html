@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Budget forecaster</title>
-<meta name="claude:search" content="A single-person budget forecaster laid out page by page: account balances, income, bills grouped by type, and known one-time expenses. It estimates take-home pay from salary or hourly wages with federal, FICA and Nebraska tax, then projects checking, savings and money market balances day by day for six months, drawing bills from checking first and money market last, with money market interest accrued daily and paid monthly. The summary shows a line chart that marks the first day the balance goes negative, cushion and coverage stats, a countdown clock, and a treemap of yearly bills by type. Similar to a cash-flow forecast or paycheck-to-paycheck budget planner.">
+<meta name="claude:search" content="A single-person budget forecaster laid out page by page: account balances, income, bills grouped by type, and known one-time expenses. It estimates take-home pay from salary or hourly wages with federal, FICA and Nebraska tax, then projects checking, savings and money market balances day by day for six months, with checking and savings maximums that overflow into money market, drawing bills from checking first and money market last, paying down a credit card balance only from cash above that floor, putting bills on the card when cash runs out with daily card interest, flagging runaway debt with the extra monthly income needed to recover, and counting down to the day money market interest alone covers every bill, with money market interest accrued daily and paid monthly. The summary shows a line chart that marks the first day the balance goes negative, cushion and coverage stats, a countdown clock, and a treemap of yearly bills by type. Similar to a cash-flow forecast or paycheck-to-paycheck budget planner.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#f1f1ec);--mute:light-dark(#5d5d58,#a9a9a2);--plane:light-dark(#d8d8d4,#2b2b29);--line:light-dark(#c4c4bf,#3a3a37);--acc:#ffe600;--card:light-dark(#f2f2ef,#232321);--neg:light-dark(#d03b3b,#ff6b5e);--pos:light-dark(#17853a,#3fc56b);--grid:light-dark(#e6e6e2,#2f2f2d)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#f1f1ec);--mute:light-dark(#5d5d58,#a9a9a2);--plane:light-dark(#d8d8d4,#2b2b29);--line:light-dark(#c4c4bf,#3a3a37);--acc:#ffe600;--card:light-dark(#f2f2ef,#232321);--neg:light-dark(#d03b3b,#ff6b5e);--pos:light-dark(#17853a,#3fc56b);--grid:light-dark(#e6e6e2,#2f2f2d);--calc:light-dark(#5b2bb5,#b89cff);--card-c:light-dark(#f47230,#e76624)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
@@ -33,14 +33,14 @@ header{background:var(--plane);padding:16px 0 18px}
 header .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:end;justify-content:space-between}
 header h1{font-size:clamp(26px,5vw,42px)}
 .step{font-size:14px;color:var(--mute);margin-bottom:8px}
-.count{display:flex;gap:8px;align-items:baseline}.count b{font-size:clamp(26px,5vw,38px);font-weight:700;line-height:1}.count span{color:var(--mute);font-size:14px}
+.count{display:flex;gap:4px 8px;align-items:baseline;flex-wrap:wrap}.count b,#pill{flex:none}.count b{font-size:clamp(26px,5vw,38px);font-weight:700;line-height:1}.count span{color:var(--mute);font-size:14px}
 .page{display:none}.page.on{display:block}
 .next{display:flex;justify-content:flex-end;padding:20px 0 8px}
 .next button{background:var(--ink);color:var(--bg);font-weight:700}
 .add{border-style:dashed;border-color:var(--mute);color:var(--ink)}
 .x{min-height:44px;width:44px;padding:0;border-color:var(--line);font-size:20px;line-height:1;color:var(--mute)}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
-nav .wrap{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:0}
+nav .wrap{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:0}
 nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:62px;text-decoration:none;color:var(--mute);font-size:12.5px;font-weight:500;border-top:3px solid transparent}
 nav a svg{width:22px;height:22px;margin-bottom:3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav a.on{color:var(--ink);border-top-color:var(--acc)}
@@ -52,12 +52,76 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
 </style>
 <header><div class="wrap">
   <div><div class="step" id="step">Step 1 of 5</div><h1 id="q">What's in your accounts right now?</h1></div>
-  <div class="count"><b id="hdTotal" class="num">$0</b><span>in checking, savings &amp; money market</span></div>
+  <div class="count"><span id="pill" style="margin-right:8px"></span><b id="hdTotal" class="num">$0</b><span>in checking, savings &amp; money market</span></div>
 </div></header>
 
 <main>
+<!-- ============ TODAY: the nightly check book ============ -->
+<style>
+.daybar{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center;max-width:420px}
+.daybar button{padding:0;font-size:20px;border-color:var(--line)}
+.strip{display:flex;gap:5px;margin:12px 0 0;flex-wrap:wrap}
+.strip button{min-height:44px;width:40px;padding:2px 0;border-color:var(--line);font-size:12px;line-height:1.2;color:var(--mute)}
+.strip button.k{background:var(--card);color:var(--ink);border-color:var(--pos)}
+.strip button.sel{outline:3px solid var(--acc);outline-offset:1px}
+.strip b{display:block;font-size:14px}
+.ln{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+.ln.in{grid-template-columns:minmax(0,.7fr) minmax(0,1.6fr) auto}
+@media(max-width:620px){.ln{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}.ln.in{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}.ln button{grid-column:1/-1}.ln .nt{grid-column:1/-1}}
+.ln button{font-weight:700;background:var(--ink);color:var(--bg)}
+.ents{margin:0 0 14px}.ent{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:4px 0;font-variant-numeric:tabular-nums}
+.ent span{flex:1}.ent small{color:var(--mute);display:block;font-size:13px}.ent b{font-size:18px}
+#newLine{margin-top:10px;padding:12px;background:var(--card);border-radius:6px}
+.done{width:100%;max-width:420px;font-weight:700;min-height:52px}.done.on{background:var(--pos);border-color:var(--pos);color:var(--bg)}
+.bals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
+.trend{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.trend th,.trend td{text-align:end;padding:8px 6px;border-bottom:1px solid var(--line)}.trend th:first-child,.trend td:first-child{text-align:start}.trend th{font-weight:500;color:var(--mute);font-size:14px}
+.over{color:var(--neg);font-weight:700}.under{color:var(--pos);font-weight:700}
+</style>
+<div class="page" id="p-today">
+  <section style="border:0"><div class="wrap">
+    <div class="daybar"><button type="button" id="dPrev" aria-label="Previous day">‹</button><input type="date" id="dDate" aria-label="Day"><button type="button" id="dNext" aria-label="Next day">›</button></div>
+    <div class="strip" id="strip"></div>
+    <p class="note" id="dayNote" style="margin:10px 0 0"></p>
+  </div></section>
+  <section><div class="wrap">
+    <h2>Money in</h2>
+    <div class="ents" id="insL"></div>
+    <div class="ln in"><label>Amount ($)<input type="number" inputmode="decimal" step="0.01" id="inAmt"></label>
+      <label>From<select id="inSrc"><option value="rideshare">Rideshare: earned today</option><option value="job">Paycheck (take-home)</option><option value="other">Other income</option><option value="payout">Rideshare payout landed (already counted)</option></select></label>
+      <button type="button" id="inAdd">Add</button></div>
+    <p class="note" style="margin-top:8px">Log rideshare on the day you drove, using the total from the driver app. When the weekly payout lands, log that as a payout so it isn't counted twice.</p>
+  </div></section>
+  <section><div class="wrap">
+    <h2>Money out</h2>
+    <div class="ents" id="outL"></div>
+    <div class="ln"><label>Amount ($)<input type="number" inputmode="decimal" step="0.01" id="outAmt"></label>
+      <label>For<select id="outBill"></select></label>
+      <label class="nt">Note (optional)<input id="outNote" autocomplete="off"></label>
+      <button type="button" id="outAdd">Add</button></div>
+    <div id="newLine" hidden><div class="ln in"><label>New line's name<input id="nlName" placeholder="e.g. Coffee" autocomplete="off"></label><label>Type<select id="nlCat"></select></label><button type="button" id="nlAdd">Create</button></div></div>
+    <p class="note" style="margin-top:8px">Count a card purchase on the day you swipe. Leave out card payments and transfers between your own accounts.</p>
+    <div style="margin-top:18px"><button type="button" class="done" id="doneBtn"></button></div>
+  </div></section>
+  <section><div class="wrap">
+    <h2>End of day DDA balances</h2>
+    <p class="note" style="margin-top:-8px">What each account shows at the end of this day. For cards, enter what you owe.</p>
+    <div class="bals" id="bals"></div>
+    <p id="balChk" style="margin:14px 0 0"></p>
+  </div></section>
+  <section><div class="wrap">
+    <h2>Where you stand</h2>
+    <div class="stats" id="score"></div>
+    <label style="max-width:220px;margin-top:14px">Utilization goal (%)<input type="number" inputmode="numeric" id="goalP" placeholder="80"></label>
+  </div></section>
+  <section><div class="wrap">
+    <h2>Your plan vs your check book</h2>
+    <div id="trend"></div>
+  </div></section>
+</div>
+
 <!-- ============ PAGE 1: ACCOUNTS ============ -->
 <style>
+.sug{grid-column:1/-1;justify-self:start;text-align:start;min-height:40px;padding:4px 10px;font-size:13px;font-weight:700;color:var(--calc);border:1px solid var(--calc);background:transparent}
 .acct{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) 44px;gap:8px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
 @media(max-width:560px){.acct{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,.8fr) 44px}.acct .an{grid-column:1/-1}}
 .totals{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:18px}
@@ -66,7 +130,7 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
 <div class="page" id="p-accounts">
   <section style="border:0"><div class="wrap">
     <h2>Your accounts</h2>
-    <p class="note" style="margin-top:-8px">Use this morning's balances, before any paycheck or bill due today. Investment accounts aren't included. In the forecast, paychecks land in checking, and bills are paid from checking first, then savings, then money market. Money market earns its yield every day on that day's closing balance, and each month's interest is added to the account on the 3rd of the next month. Leave the yield blank to use 3.5%.</p>
+    <p class="note" style="margin-top:-8px">The Today page updates these every night. If you type them here instead, use this morning's balances, before any paycheck or bill due today. Investment accounts aren't included. In the forecast, paychecks land in checking, and bills are paid from checking first, then savings, then money market. Money market earns its yield every day on that day's closing balance, and each month's interest is added to the account on the 3rd of the next month. Leave the yield blank to use 3.5%. Each checking and savings account also has a maximum. At the end of each day, anything over a checking maximum pays down your credit cards first, and only what's left moves on to savings (then to money market, if you have one). Savings itself is never used to pay the cards. A good maximum is about one month of bills. Enter credit card balances as the amount you owe. Several cards are added together for the forecast. If cash runs out, whatever a bill still needs goes on the card. Cards charge interest every day at their APR. Leave it blank to assume 29.99%, the rate most issuers cap their penalty APR at, as a worst case. Leave any "Credit card payment" bill blank so the card isn't paid twice.</p>
     <div id="accts"></div>
     <div style="margin-top:14px"><button class="add" type="button" id="addAcct">+ Add account</button></div>
     <div class="totals num" id="acctTot"></div>
@@ -106,6 +170,17 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
     </div>
     <p class="note" id="freqNote"></p>
     <div class="payline num" id="payline"></div>
+  </div></section>
+  <section><div class="wrap">
+    <h2>Rideshare</h2>
+    <p class="note" style="margin-top:-8px">Used until your Today log has two weeks of real driving. Leave the first box blank if you don't drive.</p>
+    <div class="grid">
+      <label>Typical earnings per driving day ($)<input type="number" inputmode="decimal" step="1" id="r_avg"></label>
+      <label>Driving days you're aiming for each week<input type="number" inputmode="numeric" min="0" max="7" id="r_days" placeholder="5"></label>
+      <label>Weekly payout lands on<select id="r_dow"></select></label>
+      <label>Penalty per missed day (%)<input type="number" inputmode="numeric" min="0" max="50" id="r_pen" placeholder="10"></label>
+    </div>
+    <p class="note">The penalty lowers the income used for your utilization score for every driving day you miss in the last seven. It never touches the balance forecast.</p>
   </div></section>
   <section id="taxSec"><div class="wrap">
     <h2>Where your gross pay goes</h2>
@@ -159,9 +234,14 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
 
 <!-- ============ PAGE 5: SUMMARY ============ -->
 <style>
+#run>div{border:2px solid var(--neg);border-radius:6px;padding:12px 14px;margin:0 0 18px}#run p{margin:0}#run p+p{margin-top:8px}#run b{color:var(--neg)}
+#retire>p{margin:-6px 0 14px;max-width:70ch}#retire .note{margin-top:10px}
+#ovf>div{border:2px solid var(--calc);border-radius:6px;padding:12px 14px;margin:0 0 18px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+#ovf p{margin:0;flex:1 1 260px}#ovf b{color:var(--calc)}#ovf button{border-color:var(--calc);color:var(--calc);font-weight:700}
 #chartBox{position:relative;height:300px;margin:0 -6px}
 #chart{display:block;width:100%;height:100%;touch-action:pan-y}
 #chart text{font:12px "Hanken Grotesk",sans-serif;fill:var(--mute)}
+#chart text.h{stroke:var(--bg);stroke-width:4px;stroke-linejoin:round;paint-order:stroke}
 #tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.35;padding:7px 9px;border-radius:4px;max-width:230px;display:none;z-index:2}
 #tip b{font-size:15px}
 .rot{display:none}
@@ -181,6 +261,7 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
 .clock{background:#060906;color:#41ff6a;border-radius:8px;padding:20px 16px 16px;text-align:center}
 .clock .lbl{color:#9fd8a9;font-size:14px;margin-bottom:6px}
 .digits{display:flex;justify-content:center;align-items:flex-start;gap:2px;font-family:"Share Tech Mono",ui-monospace,monospace;font-size:clamp(30px,8.5vw,64px);line-height:1;text-shadow:0 0 6px #41ff6a,0 0 18px rgba(65,255,106,.55)}
+.clock.gold{background:#0d0a03;color:#ffc53d}.gold .lbl{color:#e8cf91}.gold .digits{text-shadow:0 0 6px #ffc53d,0 0 18px rgba(255,197,61,.5)}.gold .digits small{color:#c9a55a}
 .digits div{display:flex;flex-direction:column;align-items:center}
 .digits small{font-family:"Hanken Grotesk",sans-serif;font-size:11px;color:#7fbf8a;text-shadow:none;margin-top:6px}
 .digits i{font-style:normal;opacity:.7}
@@ -208,20 +289,26 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
     <p class="note" id="chartNote"></p>
   </div></section>
   <section><div class="wrap">
+    <div id="run"></div>
+    <div id="ovf"></div>
     <h2>The numbers</h2>
     <div class="stats" id="stats"></div>
   </div></section>
   <section><div class="wrap" id="cushion"></div></section>
+  <section><div class="wrap" id="retire"></div></section>
   <section><div class="wrap">
     <h2>Where your bills go in a year</h2>
-    <p class="note" style="margin-top:-8px">Every bill counted at its full yearly cost, grouped by type. Tap a box for details.</p>
+    <p class="note" style="margin-top:-8px">Every line at its full yearly cost, using your real spending where the check book has it. Tap a box for details.</p>
     <div id="tm"></div>
     <div id="tmInfo" class="num"></div>
     <div class="tmleg" id="tmLeg"></div>
   </div></section>
   <section><div class="wrap">
+    <h2>Sync across devices</h2>
+    <p id="syTxt" style="margin:-6px 0 10px"></p>
+    <div class="row" style="margin:0 0 18px"><button type="button" id="syIn" hidden>Sign in with Google</button><button type="button" id="syOut" hidden>Sign out on this device</button></div>
     <details><summary>Backup, sample numbers and reset</summary>
-      <p class="note">Your entries are saved in this browser only. To move them to another device, copy the backup text and paste it there.</p>
+      <p class="note">The backup text holds everything, including your check book.</p>
       <div class="row"><button type="button" id="bkCopy">Copy backup</button><button type="button" id="bkRestore">Restore from text below</button></div>
       <textarea id="bk" aria-label="Backup text"></textarea>
       <div class="row"><button type="button" id="sample">Fill with sample numbers</button><button type="button" id="reset">Erase everything</button></div>
@@ -232,6 +319,7 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
 </main>
 
 <nav aria-label="Pages"><div class="wrap">
+  <a href="#today" data-p="today"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 10h8M8 14h5"/><path d="M14 17l1.6 1.6L19 15"/></svg>Today</a>
   <a href="#accounts" data-p="accounts"><svg viewBox="0 0 24 24"><path d="M3 10h18M5 10v8m4.7-8v8m4.6-8v8M19 10v8M3 20h18M12 3l9 5H3z"/></svg>Accounts</a>
   <a href="#income" data-p="income"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/></svg>Income</a>
   <a href="#bills" data-p="bills"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Bills</a>
@@ -239,27 +327,18 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
   <a href="#summary" data-p="summary"><svg viewBox="0 0 24 24"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></svg>Forecast</a>
 </div></nav>
 
-<script>
+<script type="module">
+import * as X from './engine.js?v=1';
 {
+const {num,D,iso,today,addD,addM,diff,dim,INT,STEP,PER,ONCE,RS,known,capOf,yld,lastDebt,planYear}=X;
 /* ---------- helpers ---------- */
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
 const money=(n,c)=>(n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:c?2:0,maximumFractionDigits:c?2:0});
 const short=n=>{const a=Math.abs(n),s=n<0?'−$':'$';return a>=1e6?s+(a/1e6).toFixed(1)+'M':a>=1e3?s+(a/1e3).toFixed(a>=1e4?0:1)+'k':s+Math.round(a)};
-const D=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
-const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const today=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
-const addD=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
-const addM=(d,n)=>{const y=d.getFullYear(),m=d.getMonth()+n,last=new Date(y,m+1,0).getDate();return new Date(y,m,Math.min(d.getDate(),last))};
-const diff=(a,b)=>Math.round((b-a)/864e5);
-const dim=(y,m)=>new Date(y,m+1,0).getDate();
 const fmtD=(d,y)=>d.toLocaleDateString('en-US',{month:'short',day:'numeric',...(y?{year:'numeric'}:{})});
 const uid=()=>Math.random().toString(36).slice(2,9);
 const DOW=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-const INT={weekly:['Weekly',52],monthly:['Monthly',12],quarterly:['Quarterly',4],semiannual:['Every 6 months',2],annual:['Yearly',1]};
-const STEP={quarterly:3,semiannual:6,annual:12};
-const PER={weekly:52,biweekly:26,semimonthly:24,monthly:12};
 /* categorical slots: light / dark, and whether labels on them need dark text */
 const SLOT=[['#257de0','#338ced',0],['#00b894','#00a888',1],['#f47230','#e76624',0],['#008a17','#0aac23',0],['#ec4647','#eb6263',0],['#6a4ce2','#9887ef',0],['#ee7fac','#e24d8b',1],['#f2a600','#d28e05',1]];
 const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
@@ -278,90 +357,46 @@ function fresh(){
     B('c4','Credit card payment','monthly',25),B('c4','Student loans'),B('c4','Personal loans'),
     B('c5','Books & tuition'),B('c5','Retirement contribution'),B('c5','Gym membership','monthly',15),
     B('c6','Streaming','monthly',27),B('c6','Cloud storage'),B('c6','Apps'),B('c6','Travel')];
-  return {mmAdded:1,accounts:[{id:uid(),name:'Checking',type:'checking',bal:''},{id:uid(),name:'Savings',type:'savings',bal:''},{id:uid(),name:'Money market',type:'mm',bal:'',yld:''}],
-    income:{mode:'salary',salary:'',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:''},cats,bills,once:[]};
+  const ac=(name,type)=>({id:uid(),name,type,bal:'',yld:'',...(type==='cc'?{apr:''}:{max:'1000'})});
+  return {mmAdded:1,ccAdded:1,six:1,accounts:[ac('USAA Checking','checking'),ac('Chase Checking','checking'),ac('Chase Savings','savings'),ac('USAA Credit','cc'),ac('Chase Sapphire','cc'),ac('Chase Freedom','cc')],
+    income:{mode:'salary',salary:'',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:''},rs:{avg:'',days:'',dow:'2',pen:''},goal:'',cats,bills,once:[]};
 }
-let S;
-try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!Array.isArray(S.bills))S=fresh();
-if(!S.mmAdded){S.mmAdded=1;if(!S.accounts.some(a=>a.type==='mm'))S.accounts.push({id:uid(),name:'Money market',type:'mm',bal:'',yld:''})}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+/* bring any saved or synced setup up to date */
+function norm(T){
+  if(!T||!Array.isArray(T.bills)||!Array.isArray(T.accounts))T=fresh();
+  for(const a of T.accounts)if((a.type==='checking'||a.type==='savings')&&a.max==null)a.max='1000';
+  /* the old starter accounts become the new ones, but only if nobody had filled them in */
+  if(!T.six){T.six=1;const g=['Checking','Savings','Money market','Total credit card balance'];if(T.accounts.every(a=>g.includes(a.name)&&!num(a.bal)))T.accounts=fresh().accounts}
+  T.mmAdded=T.ccAdded=1;T.rs={avg:'',days:'',dow:'2',pen:'',...(T.rs||{})};T.goal??='';T.once??=[];return T;
+}
+const LKEY='budgetForecast.log';
+let S,LOG={},DEMO=false,EST,CL=null;
+const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+S=norm(read(KEY));LOG=read(LKEY)||{};
+const calc=()=>{EST=X.estimate(S,X.book(LOG),today())};
+const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(LKEY,JSON.stringify(LOG))}catch(e){}};
+/* sample numbers are never saved or synced */
+const save=()=>{calc();if(DEMO)return;keep();if(CL)CL.push()};
+calc();
 
-/* ---------- money math ---------- */
-const FED=[[12400,.10],[50400,.12],[105700,.22],[201775,.24],[256225,.32],[640600,.35],[Infinity,.37]];
-const NE=[[4130,.0246],[24760,.0351],[Infinity,.0455]];
-const brk=(t,B)=>{let tax=0,lo=0;for(const[hi,r]of B){if(t>lo)tax+=(Math.min(t,hi)-lo)*r;lo=hi}return tax};
-function taxes(g){
-  const fed=brk(Math.max(0,g-16100),FED), ss=.062*Math.min(g,184500), med=.0145*g+.009*Math.max(0,g-200000);
-  const ne=Math.max(0,brk(Math.max(0,g-8850),NE)-176);
-  return {g,fed,ss,med,ne,net:g-fed-ss-med-ne};
-}
-function hourlyGross(){const r=num(S.income.rate),h=num(S.income.hours);return 52*(r*Math.min(h,40)+1.5*r*Math.max(0,h-40))}
-function income(){
-  const I=S.income,per=PER[I.freq];let t=null,net;
-  if(I.mode==='net'){const a=num(I.net);net=I.netPer==='year'?a:I.netPer==='week'?a*52:a*per}
-  else{t=taxes(I.mode==='salary'?num(I.salary):hourlyGross());net=t.net}
-  return {t,net,check:net/per,per};
-}
-const yearly=b=>num(b.amt)*INT[b.int][1];
-const billsYear=()=>S.bills.reduce((a,b)=>a+yearly(b),0);
-const dda=()=>S.accounts.reduce((a,x)=>a+num(x.bal),0);
-
-/* does bill b fall on day d? */
-function billOn(b,d){
-  if(!num(b.amt))return false;
-  if(b.int==='weekly')return d.getDay()===+b.dow;
-  if(b.int==='monthly')return d.getDate()===Math.min(28,Math.max(1,+b.dom||1));
-  if(!b.next)return false;
-  const a=D(b.next),m=(d.getFullYear()-a.getFullYear())*12+d.getMonth()-a.getMonth();
-  return m>=0&&m%STEP[b.int]===0&&d.getDate()===Math.min(a.getDate(),dim(d.getFullYear(),d.getMonth()));
-}
-function payOn(d,I){
-  if(I.freq==='semimonthly')return d.getDate()===15||d.getDate()===dim(d.getFullYear(),d.getMonth());
-  if(!I.next)return false;
-  const a=D(I.next),k=diff(a,d);if(k<0)return false;
-  if(I.freq==='weekly')return k%7===0;
-  if(I.freq==='biweekly')return k%14===0;
-  return d.getDate()===Math.min(a.getDate(),dim(d.getFullYear(),d.getMonth()));
-}
-/* day-by-day forecast, account by account. Pay goes to checking; spending draws
-   checking, then savings, then money market. Money market accrues rate/365 on each
-   day's closing balance; a month's accrual is credited on the 3rd of the next month. */
-const RANK={checking:0,savings:1,mm:2};
-const yld=a=>a.type!=='mm'?0:(a.yld===''||a.yld==null?3.5:num(a.yld))/100;
-function forecast(days,evDays){
-  const t0=today(),inc=income(),I=S.income,out=[];
-  const A=S.accounts.map(a=>({type:a.type,bal:num(a.bal),r:yld(a),cur:0,prev:0}));
-  if(!A.length)A.push({type:'checking',bal:0,r:0,cur:0,prev:0});
-  const order=[...A].sort((a,b)=>RANK[a.type]-RANK[b.type]),home=order[0];
-  /* assume today's balance sat there all month so far (and all last month if the 3rd hasn't come) */
-  for(const a of A)if(a.r&&a.bal>0){const dr=a.bal*a.r/365;a.cur=dr*(t0.getDate()-1);if(t0.getDate()<=3)a.prev=dr*dim(t0.getFullYear(),t0.getMonth()-1)}
-  const spend=v=>{for(const a of order){if(v<=0)break;if(a.bal>0){const t=Math.min(a.bal,v);a.bal-=t;v-=t}}if(v>0)home.bal-=v};
-  for(let i=0;i<=days;i++){
-    const d=addD(t0,i),ev=[],keep=i<=evDays;let int=0;
-    if(i>0&&d.getDate()===1)for(const a of A){a.prev+=a.cur;a.cur=0}
-    if(inc.check>0&&payOn(d,I)){home.bal+=inc.check;if(keep)ev.push(['Paycheck',inc.check])}
-    for(const b of S.bills)if(billOn(b,d)){spend(num(b.amt));if(keep)ev.push([b.name||'Bill',-num(b.amt)])}
-    const ds=iso(d);for(const o of S.once)if(o.date===ds&&num(o.amt)){spend(num(o.amt));if(keep)ev.push([o.name||'One-time cost',-num(o.amt)])}
-    if(d.getDate()===3)for(const a of A)if(a.prev){a.bal+=a.prev;int+=a.prev;a.prev=0}
-    if(int&&keep)ev.push(['Money market interest',int]);
-    for(const a of A)if(a.r&&a.bal>0)a.cur+=a.bal*a.r/365;
-    const parts={checking:0,savings:0,mm:0};let bal=0;for(const a of A){parts[a.type]+=a.bal;bal+=a.bal}
-    out.push({d,bal,ev,int,parts});
-  }
-  return out;
-}
+/* ---------- money math (engine.js), bound to this setup ---------- */
+const income=()=>X.income(S),hourlyGross=()=>X.hourlyGross(S),dda=()=>X.cash(S),owed=()=>X.owed(S);
+const yearly=b=>EST.lines[b.id]||0,billsYear=()=>EST.exp-EST.once;
+const forecast=(days,ev,extra)=>X.forecast(S,EST,days,ev,extra);
+const goal=()=>num(S.goal)||80;
 
 /* ---------- routing ---------- */
-const PAGES={accounts:["What's in your accounts right now?",1],income:['What do you bring home?',2],bills:['What bills come out, and when?',3],'one-time':['Any big one-time costs coming?',4],summary:['Where your money is headed',5]};
-let cur='accounts';
+const PAGES={today:['What moved today?',0],accounts:["What's in your accounts right now?",1],income:['What do you bring home?',2],bills:['What bills come out, and when?',3],'one-time':['Any big one-time costs coming?',4],summary:['Where your money is headed',5]};
+let cur='today';
 function route(){
-  const h=location.hash.slice(1);cur=PAGES[h]?h:'accounts';
+  const h=location.hash.slice(1);cur=PAGES[h]?h:S.bills.some(b=>num(b.amt))||Object.keys(LOG).length?'today':'accounts';
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='p-'+cur));
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.p===cur));
-  $('q').textContent=PAGES[cur][0];$('step').textContent=`Step ${PAGES[cur][1]} of 5`;
+  $('q').textContent=PAGES[cur][0];$('step').textContent=PAGES[cur][1]?`Step ${PAGES[cur][1]} of 5`:'Nightly check-in';
   document.body.classList.toggle('sum',cur==='summary');
-  if(cur==='summary')renderSummary();
+  if(cur==='summary'){if(!S.seen){S.seen=1;save()}renderSummary()}
+  if(cur==='today')renderToday();
+  if(cur==='accounts')renderAccts();
   if(cur==='bills')renderBills();
   if(cur==='one-time')renderOnce();
   scrollTo(0,0);
@@ -372,28 +407,34 @@ document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g
 const head=()=>{$('hdTotal').textContent=money(dda())};
 
 /* ---------- accounts ---------- */
-const TYPES={checking:'Checking',savings:'Savings',mm:'Money market'};
+/* suggested max: one month of bills rounded up to $100, shown once the forecast page has been seen */
+const sugg=()=>{const m=Math.ceil(billsYear()/12/100)*100;return S.seen&&m>0?m:0};
+const TYPES={checking:'Checking',savings:'Savings',mm:'Money market',cc:'Credit card'};
 function renderAccts(){
   $('accts').innerHTML=S.accounts.map(a=>`<div class="acct" data-id="${a.id}">
     <label class="an">Account name<input data-k="name" value="${esc(a.name)}" placeholder="e.g. Credit union checking"></label>
     <label>Type<select data-k="type">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}"${a.type===k?' selected':''}>${v}</option>`).join('')}</select></label>
-    <label>Balance ($)<input data-k="bal" type="number" inputmode="decimal" step="0.01" value="${esc(a.bal)}" placeholder="0.00"></label>
-    ${a.type==='mm'?`<label>Yield (% a year)<input data-k="yld" type="number" inputmode="decimal" step="0.01" value="${esc(a.yld??'')}" placeholder="3.5"></label>`:'<span></span>'}
-    <button type="button" class="x" data-del aria-label="Remove ${esc(a.name)}">×</button></div>`).join('');
+    <label>${a.type==='cc'?'Owed ($)':'Balance ($)'}<input data-k="bal" type="number" inputmode="decimal" step="0.01" value="${esc(a.bal)}" placeholder="0.00"></label>
+    ${a.type==='mm'?`<label>Yield (%)<input data-k="yld" type="number" inputmode="decimal" step="0.01" value="${esc(a.yld??'')}" placeholder="3.5"></label>`:a.type==='cc'?`<label>APR (%)<input data-k="apr" type="number" inputmode="decimal" step="0.01" value="${esc(a.apr??'')}" placeholder="29.99"></label>`:a.type==='checking'||a.type==='savings'?`<label>Max ($)<input data-k="max" type="number" inputmode="decimal" step="100" value="${esc(a.max??'')}" placeholder="1000"></label>`:'<span></span>'}
+    <button type="button" class="x" data-del aria-label="Remove ${esc(a.name)}">×</button>${(a.type==='checking'||a.type==='savings')&&sugg()&&capOf(a)!==sugg()?`<button type="button" class="sug" data-sug>Suggested max ${money(sugg())}, about one month of bills. Tap to use it.</button>`:''}</div>`).join('');
   acctTot();
 }
 function acctTot(){
-  const by={};for(const a of S.accounts)by[a.type]=(by[a.type]||0)+num(a.bal);
-  $('acctTot').innerHTML=Object.entries(TYPES).filter(([k])=>k in by).map(([k,v])=>`<div>${v}<b>${money(by[k],1)}</b></div>`).join('')+`<div>Total<b>${money(dda(),1)}</b></div>`;
+  const by={};for(const a of S.accounts)if(a.type!=='cc')by[a.type]=(by[a.type]||0)+num(a.bal);
+  const cc=S.accounts.some(a=>a.type==='cc');
+  $('acctTot').innerHTML=Object.entries(TYPES).filter(([k])=>k in by).map(([k,v])=>`<div>${v}<b>${money(by[k],1)}</b></div>`).join('')+`<div>Cash total<b>${money(dda(),1)}</b></div>`
+    +(cc?`<div>Credit cards owed<b style="color:var(--neg)">${money(-owed(),1)}</b></div><div>Cash minus cards<b>${money(dda()-owed(),1)}</b></div>`:'');
   head();
 }
-$('accts').addEventListener('input',e=>{const r=e.target.closest('[data-id]'),a=S.accounts.find(x=>x.id===r.dataset.id);a[e.target.dataset.k]=e.target.value;save();if(e.target.dataset.k==='type')renderAccts();else acctTot()});
-$('accts').addEventListener('click',e=>{if(!e.target.closest('[data-del]'))return;const id=e.target.closest('[data-id]').dataset.id;S.accounts=S.accounts.filter(x=>x.id!==id);save();renderAccts()});
-$('addAcct').onclick=()=>{S.accounts.push({id:uid(),name:'',type:'checking',bal:'',yld:''});save();renderAccts();$('accts').lastElementChild.querySelector('input').focus()};
+$('accts').addEventListener('input',e=>{const r=e.target.closest('[data-id]'),a=S.accounts.find(x=>x.id===r.dataset.id);a[e.target.dataset.k]=e.target.value;if(e.target.dataset.k==='bal')S.balDate=iso(addD(today(),-1));if(e.target.dataset.k==='type'&&a.max==null&&a.type!=='mm'&&a.type!=='cc')a.max='1000';save();if(e.target.dataset.k==='type')renderAccts();else acctTot()});
+$('accts').addEventListener('click',e=>{if(e.target.closest('[data-sug]')){const a=S.accounts.find(x=>x.id===e.target.closest('[data-id]').dataset.id);a.max=String(sugg());save();renderAccts();return}if(!e.target.closest('[data-del]'))return;const id=e.target.closest('[data-id]').dataset.id;S.accounts=S.accounts.filter(x=>x.id!==id);save();renderAccts()});
+$('addAcct').onclick=()=>{S.accounts.push({id:uid(),name:'',type:'checking',bal:'',yld:'',max:'1000'});save();renderAccts();$('accts').lastElementChild.querySelector('input').focus()};
 
 /* ---------- income ---------- */
 const IN=['salary','rate','hours','net','netPer','freq','next'];
-function loadIncome(){for(const k of IN)$('i_'+k).value=S.income[k]??''}
+const RK=['avg','days','dow','pen'];$('r_dow').innerHTML=DOW.map((d,i)=>`<option value="${i}">${d}</option>`).join('');
+function loadIncome(){for(const k of IN)$('i_'+k).value=S.income[k]??'';for(const k of RK)$('r_'+k).value=S.rs[k]??''}
+for(const k of RK)$('r_'+k).addEventListener('input',e=>{S.rs[k]=e.target.value;save()});
 function renderIncome(){
   const I=S.income,inc=income();
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===I.mode));
@@ -416,7 +457,7 @@ function due(b){
   if(b.int==='monthly')return `<label><span class="lt">Due on day</span><select data-k="dom">${Array.from({length:28},(_,i)=>`<option${+b.dom===i+1?' selected':''}>${i+1}</option>`).join('')}</select></label>`;
   return `<label><span class="lt">Next due</span><input type="date" data-k="next" value="${esc(b.next)}" class="${num(b.amt)&&!b.next?'miss':''}"></label>`;
 }
-const catMonth=c=>S.bills.filter(b=>b.cat===c.id).reduce((a,b)=>a+yearly(b),0)/12;
+const catMonth=c=>S.bills.filter(b=>b.cat===c.id).reduce((a,b)=>a+planYear(b),0)/12; /* the plan, on the page where you edit it */
 function renderBills(){
   $('cats').innerHTML=S.cats.map(c=>`<div class="cat" data-cat="${c.id}" style="--c:${col(c.s)}">
     <div class="cath"><input data-cn value="${esc(c.name)}" aria-label="Bill type name"><span data-cs>${money(catMonth(c))}/mo</span>${S.bills.some(b=>b.cat===c.id)?'':`<button type="button" class="x" data-delcat aria-label="Remove ${esc(c.name)}">×</button>`}</div>
@@ -444,6 +485,108 @@ $('cats').addEventListener('click',e=>{
 });
 $('addCat').onclick=()=>{const used=new Set(S.cats.map(c=>c.s));let s=0;while(used.has(s))s++;const c={id:uid(),name:'New bill type',s};S.cats.push(c);S.bills.push(B(c.id,''));save();renderBills();const i=document.querySelector(`[data-cat="${c.id}"] [data-cn]`);i.focus();i.select()};
 
+/* ---------- today: the nightly check book ---------- */
+/* before 4 am it's still "last night" */
+const tonight=()=>{const n=new Date();return iso(n.getHours()<4?addD(today(),-1):today())};
+let DAY=tonight();
+const dayRec=()=>LOG[DAY]??={in:[],out:[],done:false,bal:{}};
+const tidy=()=>{const x=LOG[DAY];if(x&&!known(x)&&!Object.values(x.bal||{}).some(v=>v!==''&&v!=null))delete LOG[DAY]};
+const SRC={rideshare:'Rideshare earned',job:'Paycheck',other:'Other income',payout:'Rideshare payout landed'};
+const lineName=id=>id===ONCE?'One-off':(S.bills.find(b=>b.id===id)||{}).name||'Removed line';
+function renderToday(){
+  $('dDate').value=DAY;$('dDate').max=iso(today());$('dNext').disabled=DAY>=iso(today());
+  const x=LOG[DAY]||{},t0=today();
+  let h='';for(let i=13;i>=0;i--){const d=addD(t0,-i),k=iso(d),y=LOG[k];h+=`<button type="button" data-day="${k}" class="${known(y)?'k':''}${k===DAY?' sel':''}" aria-label="${fmtD(d)}${known(y)?', logged':', not logged'}">${DOW[d.getDay()].slice(0,2)}<b>${d.getDate()}</b></button>`}
+  $('strip').innerHTML=h;
+  const first=Object.keys(LOG).filter(k=>known(LOG[k])).sort()[0];let miss=0;if(first)for(let d=addD(D(first),1);d<t0;d=addD(d,1))if(!known(LOG[iso(d)])&&diff(d,t0)<14)miss++;
+  $('dayNote').textContent=!first?'Start tonight. Each logged day makes the estimates more yours.':miss?`${miss} of the last two weeks' days ${miss>1?"aren't":"isn't"} logged. Those count as unknown, not as $0. Tap one to fill it in.`:'Every day since you started is logged.';
+  $('insL').innerHTML=(x.in||[]).map(i=>`<div class="ent"><span>${SRC[i.src]||'Income'}</span><b>${money(num(i.amt),1)}</b><button type="button" class="x" data-xi="${i.id}" aria-label="Remove">×</button></div>`).join('');
+  $('outL').innerHTML=(x.out||[]).map(o=>`<div class="ent"><span>${esc(lineName(o.bill))}${o.note?`<small>${esc(o.note)}</small>`:''}</span><b>${money(num(o.amt),1)}</b><button type="button" class="x" data-xo="${o.id}" aria-label="Remove">×</button></div>`).join('');
+  const sel=$('outBill').value;
+  $('outBill').innerHTML='<option value="">Pick a line…</option>'+S.cats.map(c=>{const L=S.bills.filter(b=>b.cat===c.id&&b.name);return L.length?`<optgroup label="${esc(c.name)}">${L.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</optgroup>`:''}).join('')+`<option value="${ONCE}">One-off (a repair, a gift…)</option><option value="__new">+ New line…</option>`;
+  if(sel)$('outBill').value=sel;
+  $('nlCat').innerHTML=S.cats.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');$('newLine').hidden=$('outBill').value!=='__new';
+  doneUI();
+  $('bals').innerHTML=S.accounts.map(a=>`<label>${esc(a.name||TYPES[a.type])}${a.type==='cc'?' (owed)':''}<input type="number" inputmode="decimal" step="0.01" data-bal="${a.id}" value="${esc((x.bal||{})[a.id]??'')}" placeholder="${a.bal!==''&&a.bal!=null?esc(num(a.bal).toFixed(2)):'0.00'}"></label>`).join('');
+  $('goalP').value=S.goal;score();
+}
+function doneUI(){const x=LOG[DAY]||{},n=(x.in||[]).length+(x.out||[]).length;$('doneBtn').classList.toggle('on',!!x.done);$('doneBtn').textContent=x.done?'✓ This day is complete':n?"That's everything for this day":'Nothing happened this day'}
+function score(){
+  const E=EST,g=goal(),pc=v=>v==null?'–':v.toFixed(0)+'%';
+  $('score').innerHTML=[['Income utilization',pc(E.util),E.util==null?'Add your income and bills to see this':`${money(E.exp)} a year going out, ${money(E.incPushed)} coming in. Goal: ${g}% or less`,E.util==null?'':E.util>100?'bad':E.util<=g?'good':''],
+    ...(num(S.rs.avg)||E.rs>0?[['Driving days, last 7',`${E.drove} of ${E.target}`,E.penalty>0?`${E.missed} missed: rideshare income counts ${Math.round(E.penalty*100)}% less until you drive again`:'On target, no penalty',E.penalty>0?'bad':'good']]:[]),
+    ['Rideshare pace',money(E.rs),'A year, from your last two weeks of driving',''],['Cash minus cards',money(dda()-owed(),1),`${money(dda(),1)} in accounts, ${money(owed(),1)} owed`,'']]
+    .filter(r=>r[0]!=='Rideshare pace'||E.rs>0).map(([a,b,c,cl])=>`<div class="stat ${cl}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
+  const c=X.balanceCheck(S,LOG,DAY);
+  $('balChk').innerHTML=!c?'<span class="note">Fill in every account two nights in a row and this will tell you if anything went unlogged.</span>':c.unknown?`<span class="note">${c.unknown} day${c.unknown>1?'s':''} between your last two sets of balances ${c.unknown>1?"aren't":"isn't"} logged, so this can't be checked yet.</span>`
+    :Math.abs(c.gap)<1?'<span class="under">✓ Your balances match what you logged.</span>':`<span class="over">${money(Math.abs(c.gap),1)} ${c.gap<0?"left your accounts that isn't logged":"came in that isn't logged"}</span> between ${fmtD(D(c.from))} and ${fmtD(D(c.to))}. A card interest charge or a purchase still pending can cause this.`;
+  const bk=X.book(LOG),L=S.bills.filter(b=>bk.out[b.id]).map(b=>({b,p:planYear(b)/12,r:yearly(b)/12})).sort((a,b)=>(b.r-b.p)-(a.r-a.p));
+  $('trend').innerHTML=L.length?`<table class="trend"><thead><tr><th>Per month</th><th>Plan</th><th>Real</th><th>Difference</th></tr></thead><tbody>${L.map(({b,p,r})=>`<tr><td>${esc(b.name)}</td><td>${p?money(p):'–'}</td><td>${money(r)}</td><td class="${r-p>1?'over':p-r>1?'under':''}">${r-p>=0?'+':'−'}${money(Math.abs(r-p))}</td></tr>`).join('')}</tbody></table><p class="note">Real leans on your plan until about 60 days are logged.</p>`:'<p class="note">Log some spending and this will show where your plan and reality differ.</p>';
+  head();
+}
+const setDay=d=>{if(!d||d>iso(today()))return;tidy();DAY=d;$('outBill').value='';renderToday()};
+$('dPrev').onclick=()=>setDay(iso(addD(D(DAY),-1)));$('dNext').onclick=()=>setDay(iso(addD(D(DAY),1)));$('dDate').onchange=e=>setDay(e.target.value||DAY);
+$('strip').onclick=e=>{const b=e.target.closest('[data-day]');if(b)setDay(b.dataset.day)};
+$('inAdd').onclick=()=>{const a=num($('inAmt').value);if(!a){$('inAmt').focus();return}(dayRec().in??=[]).push({id:uid(),src:$('inSrc').value,amt:a});$('inAmt').value='';save();renderToday()};
+$('outAdd').onclick=()=>{const a=num($('outAmt').value),b=$('outBill').value;if(!a){$('outAmt').focus();return}if(!b||b==='__new'){$('outBill').focus();return}
+  (dayRec().out??=[]).push({id:uid(),bill:b,amt:a,note:$('outNote').value.trim()});$('outAmt').value=$('outNote').value='';$('outBill').value='';save();renderToday();$('outAmt').focus()};
+for(const[i,b]of[['inAmt','inAdd'],['outAmt','outAdd'],['outNote','outAdd'],['nlName','nlAdd']])$(i).addEventListener('keydown',e=>{if(e.key==='Enter')$(b).click()});
+$('outBill').onchange=()=>{$('newLine').hidden=$('outBill').value!=='__new';if(!$('newLine').hidden)$('nlName').focus()};
+$('nlAdd').onclick=()=>{const n=$('nlName').value.trim();if(!n){$('nlName').focus();return}const b=B($('nlCat').value,n);S.bills.push(b);$('nlName').value='';save();$('outBill').value='';renderToday();$('outBill').value=b.id;$('newLine').hidden=true;$('outAmt').focus()};
+$('p-today').addEventListener('click',e=>{const i=e.target.closest('[data-xi]'),o=e.target.closest('[data-xo]');if(!i&&!o)return;const x=dayRec();if(i)x.in=x.in.filter(q=>q.id!==i.dataset.xi);else x.out=x.out.filter(q=>q.id!==o.dataset.xo);tidy();save();renderToday()});
+$('doneBtn').onclick=()=>{const x=dayRec();x.done=!x.done;tidy();save();renderToday()};
+$('bals').addEventListener('input',e=>{const id=e.target.dataset.bal,v=e.target.value,x=dayRec();(x.bal??={})[id]=v;
+  /* the newest night's balances are the ones the forecast starts from */
+  if(v!==''&&(!S.balDate||DAY>=S.balDate)){S.accounts.find(a=>a.id===id).bal=v;S.balDate=DAY}tidy();save();score()});
+$('goalP').addEventListener('input',e=>{S.goal=e.target.value;save();score()});
+
+/* ---------- sync (Firebase): users/{uid}/budget/state is the setup, users/{uid}/budgetDays/{date} the check book.
+   The database rules let a signed-in user read and write only their own users/{uid}. ---------- */
+const canon=o=>o&&typeof o==='object'?Array.isArray(o)?'['+o.map(canon).join()+']':'{'+Object.keys(o).filter(k=>o[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join()+'}':JSON.stringify(o??null);
+const plain=o=>JSON.parse(JSON.stringify(o));
+const blank=(T,L)=>!T||!T.bills.some(b=>num(b.amt))&&!T.accounts.some(a=>num(a.bal))&&!Object.keys(L||{}).length;
+CL={user:null,ready:false,fail:false,merged:false,err:null,got:{},R:{s:null,d:{}},last:{s:'',d:{}},t:0,busy:0,stop:[],stale:false,
+  push(){if(!CL.user||!CL.merged||DEMO)return;clearTimeout(CL.t);CL.t=setTimeout(()=>{CL.t=0;CL.flush()},400);ui()},
+  flush(){const ops=[],u=CL.user&&CL.user.uid;if(!u||!CL.merged||DEMO)return;const s=canon(S);
+    if(s!==CL.last.s){ops.push(FBS.set(u,'budget','state',plain(S)));CL.last.s=s}
+    for(const d in LOG){const c=canon(LOG[d]);if(c!==CL.last.d[d]){ops.push(FBS.set(u,'budgetDays',d,plain(LOG[d])));CL.last.d[d]=c}}
+    for(const d in CL.last.d)if(!(d in LOG)){ops.push(FBS.del(u,'budgetDays',d));delete CL.last.d[d]}
+    if(!ops.length){ui();return}CL.busy++;ui();Promise.all(ops).then(()=>{CL.err=null},e=>{CL.err=(e&&e.code)||String(e)}).finally(()=>{CL.busy--;ui()})},
+  apply(){if(DEMO||CL.t||!CL.got.budget||!CL.got.budgetDays)return;const{s,d}=CL.R;
+    if(!CL.merged){if(CL.got.budget!=='server'||CL.got.budgetDays!=='server')return;
+      const mine=blank(S,LOG),theirs=blank(s,d);
+      /* first time on this device: the cloud copy wins unless it's empty. What was here is kept as a local backup. */
+      if(!theirs){if(!mine)try{localStorage.setItem(KEY+'.beforeSync',JSON.stringify({...S,log:LOG}))}catch(e){}LOG={...LOG,...plain(d)};S=norm(plain(s||S))}
+      CL.merged=true;CL.last={s:s?canon(s):'',d:Object.fromEntries(Object.entries(d).map(([k,v])=>[k,canon(v)]))};CL.show();CL.flush();return}
+    CL.last={s:canon(s),d:Object.fromEntries(Object.entries(d).map(([k,v])=>[k,canon(v)]))};
+    if(s&&(canon(s)!==canon(S)||canon(d)!==canon(LOG))){S=norm(plain(s));LOG=plain(d);CL.show()}ui()},
+  /* don't pull a field out from under someone typing */
+  show(){calc();keep();const a=document.activeElement;if(a&&a.matches('main input')&&a.value!==''){CL.stale=true;head();return}CL.stale=false;loadAll();head();if(!location.hash)route();ui()},
+  start(u){CL.end();CL.user=u;for(const c of['budget','budgetDays'])CL.stop.push(FBS.listen(u.uid,c,q=>{const m={};q.docs.forEach(x=>m[x.id]=x.data());if(c==='budget')CL.R.s=m.state||null;else CL.R.d=m;
+      if(CL.got[c]!=='server')CL.got[c]=q.metadata&&q.metadata.fromCache?'cache':'server';CL.apply()},e=>{CL.err=(e&&e.code)||String(e);ui()}));ui()},
+  end(){CL.stop.forEach(f=>f());CL.stop=[];CL.user=null;CL.merged=false;CL.got={};CL.R={s:null,d:{}};CL.last={s:'',d:{}}}};
+addEventListener('focusout',()=>{if(CL.stale)setTimeout(()=>{if(CL.stale)CL.show()},50)});
+addEventListener('pagehide',()=>{if(CL.t){clearTimeout(CL.t);CL.t=0;CL.flush()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(CL.t){clearTimeout(CL.t);CL.t=0;CL.flush()}}else{calc();if(cur==='today'&&!document.activeElement.matches('main input'))renderToday()}});
+function ui(){const u=CL.user,off=!navigator.onLine;$('syIn').hidden=!CL.ready||!!u;$('syOut').hidden=!u;
+  $('syTxt').textContent=DEMO?'Showing sample numbers. Nothing is being saved.':CL.fail?"Sync couldn't load. Everything is still saved in this browser.":!CL.ready?'Connecting…':!u?'Not signed in, so everything stays in this browser. Sign in to see it on all your devices.':CL.err?`Sync problem: ${CL.err}`:!CL.merged?'Signed in. Loading your data…':off?"Offline. Changes are saved here and will sync when you're back online.":`Synced${u.email?' to '+u.email:''}.`;
+  $('pill').textContent=DEMO?'Sample':CL.fail||!CL.ready?'':!u?'Not synced':CL.err?'Sync problem':!CL.merged?'Loading…':off?'Offline':CL.t||CL.busy?'Saving…':'Synced';$('pill').style.color=DEMO||CL.err||(CL.ready&&!u)?'var(--neg)':''}
+addEventListener('online',ui);addEventListener('offline',ui);
+$('syIn').onclick=()=>FBS.signIn().catch(e=>{CL.err=(e&&e.code)||String(e);$('syTxt').textContent=`Sign-in failed: ${CL.err}`});
+$('syOut').onclick=()=>FBS.signOut();
+/* Firebase web config: identifies the project, not a password. It's the same project and sign-in as the Body Recomp Tracker. */
+let FBS=null;
+(async()=>{const U='https://www.gstatic.com/firebasejs/10.14.1/';
+  try{const[{initializeApp},A,F]=await Promise.all([import(U+'firebase-app.js'),import(U+'firebase-auth.js'),import(U+'firebase-firestore.js')]);
+    const app=initializeApp({apiKey:'AIzaSyAwTSaJ_PVTKqKa3huatr-86bCxrArwBpQ',authDomain:'body-composition-tool.firebaseapp.com',projectId:'body-composition-tool',appId:'1:690538413453:web:84b845d5aeadd612ba11c4'}),auth=A.getAuth(app);let db;
+    try{db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch(e){db=F.getFirestore(app)}
+    await A.setPersistence(auth,A.browserLocalPersistence).catch(()=>{});
+    const prov=new A.GoogleAuthProvider();prov.setCustomParameters({prompt:'select_account'});
+    FBS={signIn:async()=>{try{await A.signInWithPopup(auth,prov)}catch(e){if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(e.code))await A.signInWithRedirect(auth,prov);else if(!/popup-closed|cancelled-popup/.test(e.code||''))throw e}},signOut:()=>A.signOut(auth),
+      set:(u,c,id,v)=>F.setDoc(F.doc(db,'users',u,c,id),v),del:(u,c,id)=>F.deleteDoc(F.doc(db,'users',u,c,id)),listen:(u,c,cb,er)=>F.onSnapshot(F.collection(db,'users',u,c),{includeMetadataChanges:true},cb,er)};
+    CL.ready=true;ui();A.onAuthStateChanged(auth,u=>{if(u&&CL.user&&u.uid===CL.user.uid)return;if(u)CL.start(u);else{CL.end();ui()}});
+  }catch(e){console.warn(e);CL.fail=true;ui()}})();
+
 /* ---------- one-time ---------- */
 function renderOnce(){
   S.once.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
@@ -464,52 +607,89 @@ $('onces').addEventListener('click',e=>{if(!e.target.closest('[data-del]'))retur
 $('addOnce').onclick=()=>{const o={id:uid(),name:'',amt:'',date:''};S.once.push(o);save();renderOnce();document.querySelector(`[data-id="${o.id}"] input`).focus()};
 
 /* ---------- summary ---------- */
-let F=[],N6=182,clockT=null;
+let F=[],N6=182,PO=-1,clockT=null,clocks=[];
+/* In Time style readout counting down to a moment; all clocks share one timer */
+function drawClock(id,end){const el=$(id);if(!el)return;let s=Math.max(0,Math.floor((end-Date.now())/1000));const u=[[31536000,'yrs',2],[604800,'wks',2],[86400,'days',1],[3600,'hrs',2],[60,'min',2],[1,'sec',2]];
+  el.innerHTML=u.map(([v,l,w],i)=>{const n=Math.floor(s/v);s-=n*v;return `${i?'<i>:</i>':''}<div>${String(n).padStart(w,'0')}<small>${l}</small></div>`}).join('')}
+const addClock=(id,end)=>{clocks.push([id,end]);drawClock(id,end)};
+/* smallest extra monthly take-home (to $10) that makes ok(forecast) true; null if none under $10M */
+function needed(ok){
+  const run=x=>ok(forecast(3660,-1,x));if(run(0))return 0;
+  let lo=0,hi=Math.max(100,billsYear()/12);while(!run(hi)){hi*=2;if(hi>1e7)return null}
+  while(hi-lo>10){const m=(lo+hi)/2;run(m)?hi=m:lo=m}return Math.ceil(hi/10)*10;
+}
 function renderSummary(){
   const t0=today();N6=diff(t0,addM(t0,6));
   F=forecast(3660,N6);
-  const inc=income(),by=billsYear(),cash=dda(),daily=by/365,target=by/2;
-  const neg=F.findIndex(x=>x.bal<0);
+  const ld=lastDebt(F);PO=ld<0?0:ld===F.length-1?-1:ld+1;
+  const inc={net:EST.inc},by=billsYear(),cash=dda(),daily=by/365,target=by/2;
+  const neg=F.findIndex(x=>x.short>0),sg=sugg(),off=S.accounts.filter(a=>(a.type==='checking'||a.type==='savings')&&capOf(a)!==sg);
+  $('ovf').innerHTML=sg&&off.length?`<div><p>Set your overflow points. One month of bills is about <b>${money(sg)}</b>, a good maximum for checking and savings. ${off.length===1?esc(off[0].name||'One account')+' is':'Some accounts are'} set to something else.</p><button type="button" data-go="accounts">Go to Accounts</button></div>`:'';
+  /* runaway: the card still carries a balance at the end of the 10-year run */
+  if(PO<0){
+    const end=F.length-1,y1=diff(t0,addM(t0,12)),e1=needed(G=>lastDebt(G)<G.length-1),e2=needed(G=>lastDebt(G)<y1);
+    let when='';if(e1){const G=forecast(3660,-1,e1),p=lastDebt(G)+1;when=p===0?' With that, the card is paid off today and stays paid off.':` With that, the card is paid off on ${fmtD(G[p].d,1)} and stays paid off.`}
+    $('run').innerHTML=`<div><p><b>At this rate you can't earn your way back.</b> Bills and card interest outrun your income, so the credit card balance keeps growing: ${money(-F[y1].card)} a year from now and ${money(-F[end].card)} in 10 years.</p>
+      <p>${e1==null?'No realistic raise fixes this. The bills themselves need to come down.':`To get back on a path that pays it off, you need about <b>${money(e1)} more take-home a month</b>.${when}${e2?` To be card-free within a year: about <b>${money(e2)} more a month</b>.`:''}`}</p></div>`;
+  }else $('run').innerHTML='';
   drawChart(target,neg);
   const miss=S.bills.filter(b=>num(b.amt)&&STEP[b.int]&&!b.next).length;
   const notes=[];
   if(miss)notes.push(`${miss} bill${miss>1?'s have':' has'} no next due date, so ${miss>1?'they are':'it is'} left out of the day-by-day forecast.`);
-  if(inc.net>0&&S.income.freq!=='semimonthly'&&!S.income.next)notes.push('No next payday is set, so no paychecks are in the forecast.');
+  if(EST.job>0&&S.income.freq!=='semimonthly'&&!S.income.next)notes.push('No next payday is set, so no paychecks are in the forecast.');
   $('chartNote').innerHTML=notes.map(n=>`<span class="warn">${n}</span>`).join(' ');
   /* stats */
-  const util=inc.net>0?by/inc.net*100:null,cover=daily>0?cash/daily:null;
+  const yInt=F.slice(0,diff(t0,addM(t0,12))).reduce((a,x)=>a+x.int,0),inAll=inc.net+yInt;
+  const ccDay=PO,cInt=F.slice(0,N6+1).reduce((a,x)=>a+x.cint,0);
+  const util=EST.util,cover=daily>0?cash/daily:null;
+  const inTxt=yInt>=1?`${money(inc.net)} take-home + ${money(yInt)} money market interest`:`${money(inc.net)} take-home`;
   const low=F.slice(0,N6+1).reduce((m,x)=>x.bal<m.bal?x:m,F[0]);
   const st=[
-    ['Income used by bills',util==null?'–':util.toFixed(0)+'%',util==null?'Add your income':`${money(by)} of bills against ${money(inc.net)} take-home a year`,util==null?'':util>100?'bad':util<=80?'good':''],
-    ['Left over each month',inc.net>0?money((inc.net-by)/12):'–','Average take-home minus bills, before one-time costs',inc.net>0&&inc.net<by?'bad':''],
+    ['Income utilization',util==null?'–':util.toFixed(0)+'%',util==null?'Add your income':`${money(EST.exp)} of spending against ${money(EST.incPushed)} of income a year${EST.penalty>0?`, after a ${Math.round(EST.penalty*100)}% rideshare penalty for ${EST.missed} missed day${EST.missed>1?'s':''}`:''}`,util==null?'':util>100?'bad':util<=goal()?'good':''],
+    ['Left over each month',inAll>0?money((inAll-EST.exp)/12):'–',`Average income${yInt>=1?' (pay + interest)':''} minus spending over the next year, before one-time costs`,inAll>0&&inAll<EST.exp?'bad':''],
     ['Days of bill coverage',cover==null?'–':Math.floor(cover).toLocaleString(),cover==null?'Add your bills':`How long ${money(cash)} pays your bills with no more income`,cover!=null&&cover<30?'bad':''],
-    ['First day below $0',neg<0?'None':neg===0?'Today':fmtD(F[neg].d,1),neg<0?'Your balance stays positive for the next 10 years':neg===0?'You start the forecast already short':`${neg.toLocaleString()} days from today`,neg<0?'good':'bad'],
+    ...(owed()>0||lastDebt(F)>=0?[['Credit card paid off',ccDay<0?'Not in 10 years':ccDay===0?'Today':`${ccDay.toLocaleString()} days`,(ccDay<0?'The balance never clears':ccDay===0?`Your spare cash covers the ${money(owed())} balance now`:`On ${fmtD(F[ccDay].d,1)}, paying only from cash above your account maximums`)+(cInt>=1?`. ${money(cInt)} of card interest in the next 6 months.`:''),ccDay<0?'bad':ccDay<=180?'good':'']]:[]),
+    ['First day out of cash',neg<0?'None':neg===0?'Today':fmtD(F[neg].d,1),neg<0?'Your cash covers every bill for the next 10 years':`${neg===0?'Today':neg.toLocaleString()+' days from today'}. Bills that day go on the credit card`,neg<0?'good':'bad'],
     ['Lowest balance, next 6 months',money(low.bal),`On ${fmtD(low.d,1)}`,low.bal<0?'bad':''],
     ['Money market interest, next 6 months',money(F.slice(0,N6+1).reduce((a,x)=>a+x.int,0),1),`Paid on the 3rd of each month. Ends with ${money(F[N6].parts.mm)} in money market`,'']
   ];
   $('stats').innerHTML=st.map(([a,b,c,cl])=>`<div class="stat ${cl}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
   /* cushion */
-  clearInterval(clockT);
+  clearInterval(clockT);clocks=[];
   if(!by){$('cushion').innerHTML='<h2>Six months of bills</h2><p class="note">Add your bills to see how far you are from a six-month cushion.</p>'}
   else if(cash>=target){
     const end=addD(t0,Math.ceil(cover));
     $('cushion').innerHTML=`<h2>Six months of bills: you're covered</h2><p class="note" style="margin-top:-8px">You already hold ${money(cash)} against a ${money(target)} cushion (half a year of bills). If every paycheck stopped today, this is how long your money would last: until midnight on ${fmtD(end,1)}.</p>
       <div class="clock"><div class="lbl">Days of safety</div><div class="digits" id="dg"></div></div>`;
-    const tick=()=>{let s=Math.max(0,Math.floor((end-Date.now())/1000));const u=[[31536000,'yrs',2],[604800,'wks',2],[86400,'days',1],[3600,'hrs',2],[60,'min',2],[1,'sec',2]];
-      $('dg').innerHTML=u.map(([v,l,w],i)=>{const n=Math.floor(s/v);s-=n*v;return `${i?'<i>:</i>':''}<div>${String(n).padStart(w,'0')}<small>${l}</small></div>`}).join('')};
-    tick();clockT=setInterval(()=>{if(!$('dg'))return clearInterval(clockT);tick()},1000);
+    addClock('dg',end);
   }else{
     const hit=F.findIndex(x=>x.bal>=target);
     $('cushion').innerHTML=`<h2>Six months of bills</h2><div class="stats"><div class="stat"><span>Cushion to aim for</span><b>${money(target)}</b><small>Half of your ${money(by)} in yearly bills. You have ${money(cash)}, ${Math.round(cash/target*100)}% of the way.</small></div>
       <div class="stat ${hit<0?'bad':''}"><span>Days until you get there</span><b>${hit<0?'Not in 10 years':hit.toLocaleString()}</b><small>${hit<0?'At this rate your balance never reaches it.':`Counting day by day, you reach it on ${fmtD(F[hit].d,1)}.`}</small></div></div>`;
   }
+  /* retirement: first day the money market's yearly interest covers a year of bills, with the card at $0 */
+  const mms=S.accounts.filter(a=>a.type==='mm'),mmNow=mms.reduce((t,a)=>t+num(a.bal),0);
+  const rW=mms.length?(mmNow>0?mms.reduce((t,a)=>t+num(a.bal)*yld(a),0)/mmNow:yld(mms[0])):0;
+  if(!by)$('retire').innerHTML='<h2>When interest pays your bills</h2><p class="note">Add your bills to see when your money market could cover them on its own.</p>';
+  else if(!rW)$('retire').innerHTML='<h2>When interest pays your bills</h2><p class="note">Add a money market account with a yield above 0% to see when its interest could cover your bills.</p>';
+  else{
+    const L=forecast(18300,-1),ri=L.findIndex(x=>x.card>-0.005&&x.mmY>=by),need=by/rW,pct=Math.min(100,mmNow/need*100);
+    const basis=`Your money market needs about <b>${money(need)}</b> at ${+(rW*100).toFixed(2)}% for its interest alone to pay your ${money(by)} of yearly bills. You have ${money(mmNow)}, ${pct<1&&pct>0?'under 1':Math.floor(pct)}% of the way.`;
+    const fine='<p class="note">In today\'s dollars: no raises, no inflation, and the interest is treated as tax-free. Any credit card balance has to be paid off first.</p>';
+    if(ri===0)$('retire').innerHTML=`<h2>When interest pays your bills: already there</h2><p>${basis.replace(/, \d+% of the way\./,'.')} Its interest, about ${money(L[0].mmY)} a year, covers every bill today.</p>${fine}`;
+    else if(ri<0)$('retire').innerHTML=`<h2>When interest pays your bills</h2><p>${basis}</p><div class="stat bad"><span>Interest covers every bill</span><b>Not in 50 years</b><small>At these numbers the money market never gets there.</small></div>${fine}`;
+    else{const end=L[ri].d;
+      $('retire').innerHTML=`<h2>When interest pays your bills</h2><p>${basis} At this rate you get there on <b>${fmtD(end,1)}</b>, ${ri.toLocaleString()} days from today.</p><div class="clock gold"><div class="lbl">Time until you can retire</div><div class="digits" id="rdg"></div></div>${fine}`;
+      addClock('rdg',end);}
+  }
+  if(clocks.length)clockT=setInterval(()=>{clocks=clocks.filter(([id])=>$(id));if(!clocks.length)return clearInterval(clockT);for(const[id,e]of clocks)drawClock(id,e)},1000);
   renderTree();
 }
 
 function drawChart(target,neg){
   const svg=$('chart'),W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
-  const pts=F.slice(0,N6+1),vals=pts.map(p=>p.bal);
-  let lo=Math.min(0,...vals),hi=Math.max(0,...vals);
+  const pts=F.slice(0,N6+1),vals=pts.map(p=>p.bal),cc=pts.some(p=>p.card<-0.005),cvals=cc?pts.map(p=>p.card):[],dlo=Math.min(0,...vals);
+  let lo=Math.min(0,...vals,...cvals),hi=Math.max(0,...vals);
   const showT=target>0&&target<=Math.max(hi,1)*1.6;if(showT)hi=Math.max(hi,target);
   if(hi===lo)hi=lo+100;
   const span=hi-lo,raw=span/5,mag=10**Math.floor(Math.log10(raw)),stp=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw);
@@ -518,21 +698,28 @@ function drawChart(target,neg){
   const X=i=>pl+i/(pts.length-1)*iw,Y=v=>pt+(hi-v)/(hi-lo)*ih;
   let g='';
   for(let v=lo;v<=hi+1e-6;v+=stp)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--${v===0?'mute':'grid'})" stroke-width="1"${v===0?'':''}/><text x="${pl-8}" y="${Y(v)+4}" text-anchor="end">${short(v)}</text>`;
-  if(lo<0)g+=`<rect x="${pl}" y="${Y(0)}" width="${iw}" height="${Y(lo)-Y(0)}" fill="var(--neg)" opacity=".07"/>`;
+  if(dlo<0)g+=`<rect x="${pl}" y="${Y(0)}" width="${iw}" height="${Y(dlo)-Y(0)}" fill="var(--neg)" opacity=".07"/>`;
   /* month ticks */
   let lastX=-99;pts.forEach((p,i)=>{if(p.d.getDate()===1&&X(i)-lastX>44){lastX=X(i);g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt+ih}" stroke="var(--grid)"/><text x="${X(i)}" y="${H-7}" text-anchor="middle">${p.d.toLocaleDateString('en-US',{month:'short'})}</text>`}});
   if(showT)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(target)}" y2="${Y(target)}" stroke="var(--pos)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${pl+6}" y="${Y(target)-6}" style="fill:var(--pos)">6-month cushion ${short(target)}</text>`;
   g+=`<path d="${pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p.bal).toFixed(1)).join('')}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`;
+  if(cc){
+    g+=`<path d="${pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p.card).toFixed(1)).join('')}" fill="none" stroke="var(--card-c)" stroke-width="2" stroke-linejoin="round"/>`;
+    const y0=Y(pts[0].bal),mi=pts.reduce((m,p,i)=>p.card<pts[m].card?i:m,0),mx=X(mi),c0=Y(pts[mi].card),below=c0+18<pt+ih,rt=mx<W-120;
+    g+=`<text class="h" x="${W-pr}" y="${Y(pts[pts.length-1].bal)-8}" text-anchor="end" style="fill:var(--ink);font-weight:700">Cash</text><text class="h" x="${Math.max(pl+6,mx+(rt?6:-6))}" y="${below?c0+18:c0-8}" text-anchor="${rt||mx-90<pl?'start':'end'}" style="fill:var(--ink);font-weight:700">Credit card</text>`;
+    const po=PO>0&&PO<=N6?PO:-1;
+    if(po>0){const x=X(po),right=x<W-170;g+=`<circle cx="${x}" cy="${Y(0)}" r="6" fill="var(--card-c)" stroke="var(--bg)" stroke-width="2"/><text class="h" x="${x+(right?10:-10)}" y="${Y(0)-10}" text-anchor="${right?'start':'end'}" style="fill:var(--ink);font-weight:700">Card paid off · ${po} days</text>`}
+  }
   if(neg>=0&&neg<=N6){
-    const x=X(neg),y=Y(pts[neg].bal),right=x<W-150,ty=Math.min(Math.max(y+(y>pt+ih-30?-14:22),pt+14),pt+ih-4);
-    g+=`<circle cx="${x}" cy="${y}" r="7" fill="var(--neg)" stroke="var(--bg)" stroke-width="2"/><text x="${x+(right?12:-12)}" y="${ty}" text-anchor="${right?'start':'end'}" style="fill:var(--neg);font-weight:700;font-size:14px">${neg===0?'Below $0 today':neg+' days · '+fmtD(pts[neg].d)}</text>`;
+    const x=X(neg),y=Y(Math.max(0,pts[neg].bal)),right=x<W-220,ty=Math.max(y-14,pt+14);
+    g+=`<circle cx="${x}" cy="${y}" r="7" fill="var(--neg)" stroke="var(--bg)" stroke-width="2"/><text class="h" x="${x+(right?12:-12)}" y="${ty}" text-anchor="${right?'start':'end'}" style="fill:var(--neg);font-weight:700;font-size:14px">${neg===0?'Out of cash today':'Out of cash · '+neg+' days · '+fmtD(pts[neg].d)}</text>`;
   }
   g+=`<line id="hx" y1="${pt}" y2="${pt+ih}" stroke="var(--mute)" visibility="hidden"/><circle id="hd" r="5" fill="var(--ink)" stroke="var(--bg)" stroke-width="2" visibility="hidden"/>`;
   svg.innerHTML=g;
   const tip=$('tip');
   const show=e=>{const r=svg.getBoundingClientRect(),i=Math.round(Math.min(1,Math.max(0,(e.clientX-r.left-pl)/iw))*(pts.length-1)),p=pts[i];
     const hx=$('hx'),hd=$('hd');hx.setAttribute('x1',X(i));hx.setAttribute('x2',X(i));hx.setAttribute('visibility','visible');hd.setAttribute('cx',X(i));hd.setAttribute('cy',Y(p.bal));hd.setAttribute('visibility','visible');
-    tip.innerHTML=`${esc(fmtD(p.d,1))}<br><b>${money(p.bal,1)}</b>`+p.ev.slice(0,6).map(([n,v])=>`<br>${esc(n)} ${v>0?'+':''}${money(v,1)}`).join('')+(p.ev.length>6?`<br>+${p.ev.length-6} more`:'')+`<br><span style="opacity:.75">${Object.entries(TYPES).filter(([k])=>S.accounts.some(a=>a.type===k)).map(([k,v])=>`${v} ${money(p.parts[k])}`).join(' · ')}</span>`;
+    tip.innerHTML=`${esc(fmtD(p.d,1))}<br><b>${money(p.bal,1)}</b>${p.card<-0.005?` <span style="opacity:.75">· card ${money(p.card,1)}</span>`:''}`+p.ev.slice(0,6).map(([n,v])=>v==null?`<br><b>${esc(n)}</b>`:`<br>${esc(n)} ${v>0?'+':''}${money(v,1)}`).join('')+(p.ev.length>6?`<br>+${p.ev.length-6} more`:'')+`<br><span style="opacity:.75">${Object.entries(TYPES).filter(([k])=>k!=='cc'&&S.accounts.some(a=>a.type===k)).map(([k,v])=>`${v} ${money(p.parts[k])}`).join(' · ')}</span>`;
     tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.min(Math.max(X(i)+(X(i)>W/2?-tw-12:12),0),W-tw)+'px';tip.style.top=pt+'px'};
   svg.onpointermove=show;svg.onpointerdown=show;
   svg.onpointerleave=()=>{tip.style.display='none';$('hx')?.setAttribute('visibility','hidden');$('hd')?.setAttribute('visibility','hidden')};
@@ -569,27 +756,33 @@ function renderTree(){
   info();
 }
 function info(){const b=S.bills.find(x=>x.id===tmSel);
-  $('tmInfo').innerHTML=b&&yearly(b)?`<b>${esc(b.name||'Bill')}</b>: ${money(num(b.amt),1)} ${INT[b.int][0].toLowerCase()} = ${money(yearly(b))} a year, ${(yearly(b)/billsYear()*100).toFixed(1)}% of all bills.`:'<span class="note">Tap a box to see that bill.</span>'}
+  $('tmInfo').innerHTML=b&&yearly(b)?`<b>${esc(b.name||'Bill')}</b>: ${num(b.amt)?`planned at ${money(num(b.amt),1)} ${INT[b.int][0].toLowerCase()}, `:''}about ${money(yearly(b))} a year, ${(yearly(b)/billsYear()*100).toFixed(1)}% of all bills.`:'<span class="note">Tap a box to see that bill.</span>'}
 $('tm').addEventListener('click',e=>{const t=e.target.closest('[data-b]');if(!t)return;tmSel=t.dataset.b;document.querySelectorAll('.ti.sel').forEach(x=>x.classList.remove('sel'));t.classList.add('sel');info()});
 
-let rz;const ro=new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(()=>{if(cur==='summary'){const n=F.findIndex(x=>x.bal<0);drawChart(billsYear()/2,n);renderTree()}},80)});
+let rz;const ro=new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(()=>{if(cur==='summary'){const n=F.findIndex(x=>x.short>0);drawChart(billsYear()/2,n);renderTree()}},80)});
 ro.observe($('chartBox'));ro.observe($('tm'));
 
 /* ---------- backup / sample / reset ---------- */
-$('bkCopy').onclick=async()=>{const t=JSON.stringify(S);$('bk').value=t;try{await navigator.clipboard.writeText(t);$('bkMsg').textContent='Backup copied.'}catch(e){$('bk').select();$('bkMsg').textContent='Selected. Copy it from the box.'}};
-const loadAll=()=>{loadIncome();renderAccts();renderIncome();renderBills();renderOnce();renderSummary()};
-$('bkRestore').onclick=()=>{try{const p=JSON.parse($('bk').value);if(!Array.isArray(p.bills)||!Array.isArray(p.accounts))throw 0;S={...fresh(),...p};save();loadAll();$('bkMsg').textContent='Restored.'}catch(e){$('bkMsg').textContent="That doesn't look like a backup from this app."}};
+$('bkCopy').onclick=async()=>{const t=JSON.stringify({...S,log:LOG});$('bk').value=t;try{await navigator.clipboard.writeText(t);$('bkMsg').textContent='Backup copied.'}catch(e){$('bk').select();$('bkMsg').textContent='Selected. Copy it from the box.'}};
+const loadAll=()=>{loadIncome();renderAccts();renderIncome();renderBills();renderOnce();if(cur==='today')renderToday();if(cur==='summary')renderSummary()};
+$('bkRestore').onclick=()=>{try{const p=JSON.parse($('bk').value);if(!Array.isArray(p.bills)||!Array.isArray(p.accounts))throw 0;const{log,...st}=p;DEMO=false;S=norm({...fresh(),six:0,...st});LOG=log&&typeof log==='object'?log:{};save();loadAll();$('bkMsg').textContent='Restored.'}catch(e){$('bkMsg').textContent="That doesn't look like a backup from this app."}};
 $('sample').onclick=()=>{
-  S=fresh();const t0=today(),A={Rent:1180,'Gas (utility)':40,Electricity:60,"Renter's insurance":13,Parking:90,Internet:55,Phone:65,'Car insurance':65,'Car upkeep':24,'Gas for the car':6.54,Groceries:116.07,Medications:60,'Books & tuition':570.24,'Gym membership':72,Streaming:15,'Cloud storage':2.99,Apps:23.74};
+  DEMO=true;S=fresh();LOG={};const t0=today(),A={Rent:1180,'Gas (utility)':40,Electricity:60,"Renter's insurance":13,Parking:90,Internet:55,Phone:65,'Car insurance':65,'Car upkeep':24,'Gas for the car':30,Groceries:85,Medications:20,'Gym membership':40,Streaming:15,'Cloud storage':2.99};
   for(const b of S.bills)if(A[b.name])b.amt=String(A[b.name]);
-  S.accounts[0].bal='2400';S.accounts[1].bal='3000';S.accounts[2].bal='4000';
+  ['1450','620','4500','900','1700','450'].forEach((v,i)=>S.accounts[i].bal=v);
+  const cof=B('c6','Coffee');S.bills.push(cof);S.rs={avg:'110',days:'5',dow:'2',pen:'10'};
+  const by=n=>S.bills.find(b=>b.name===n).id;
+  for(let i=-75;i<0;i++){const d=addD(t0,i),x={in:[],out:[],done:true},r=k=>Math.abs(Math.sin(i*k))*2;
+    if(d.getDay()>1&&!(i>-20&&i%4===0))x.in.push({id:uid(),src:'rideshare',amt:(80+30*r(3)).toFixed(2)});
+    if(d.getDate()===1)x.out.push({id:uid(),bill:by('Rent'),amt:'1180'});if(d.getDay()===5)x.out.push({id:uid(),bill:by('Groceries'),amt:(80+25*r(5)).toFixed(2)});
+    if(i%2)x.out.push({id:uid(),bill:cof.id,amt:(5+2*r(7)).toFixed(2)});LOG[iso(d)]=x}
   let f=addD(t0,1);while(f.getDay()!==5)f=addD(f,1);
-  S.income={mode:'salary',salary:'62000',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:iso(f)};
-  S.once=[{id:uid(),name:'Spring tuition (sample)',amt:'3000',date:iso(addD(t0,40))}];
-  save();loadAll();$('bkMsg').textContent='Sample numbers loaded. Erase everything to start fresh.';
+  S.income={mode:'salary',salary:'34000',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:iso(f)};
+  S.seen=1;S.once=[{id:uid(),name:'Spring tuition (sample)',amt:'3000',date:iso(addD(t0,40))}];
+  save();loadAll();ui();$('bkMsg').textContent='Showing sample numbers. Nothing here is saved. Reload the page to get your own back.';
 };
-let armed=0;$('reset').onclick=()=>{if(!armed){armed=1;$('reset').textContent='Tap again to erase';setTimeout(()=>{armed=0;$('reset').textContent='Erase everything'},4000);return}
-  armed=0;$('reset').textContent='Erase everything';S=fresh();save();loadAll();$('bkMsg').textContent='Everything erased.'};
+let armed=0;$('reset').onclick=()=>{if(!armed){armed=1;$('reset').textContent=CL&&CL.user?'Tap again to erase it on every device':'Tap again to erase';setTimeout(()=>{armed=0;$('reset').textContent='Erase everything'},4000);return}
+  armed=0;$('reset').textContent='Erase everything';if(DEMO){location.reload();return}S=fresh();LOG={};save();loadAll();$('bkMsg').textContent='Everything erased.'};
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(cur==='summary')renderSummary();if(cur==='bills')renderBills()});
 new MutationObserver(()=>{if(cur==='summary')renderSummary();if(cur==='bills')renderBills()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 
