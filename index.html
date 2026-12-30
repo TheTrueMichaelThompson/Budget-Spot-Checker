@@ -178,9 +178,7 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
       <label>Typical earnings per driving day ($)<input type="number" inputmode="decimal" step="1" id="r_avg"></label>
       <label>Driving days you're aiming for each week<input type="number" inputmode="numeric" min="0" max="7" id="r_days" placeholder="5"></label>
       <label>Weekly payout lands on<select id="r_dow"></select></label>
-      <label>Penalty per missed day (%)<input type="number" inputmode="numeric" min="0" max="50" id="r_pen" placeholder="10"></label>
     </div>
-    <p class="note">The penalty lowers the income used for your utilization score for every driving day you miss in the last seven. It never touches the balance forecast.</p>
   </div></section>
   <section id="taxSec"><div class="wrap">
     <h2>Where your gross pay goes</h2>
@@ -328,7 +326,7 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
 </div></nav>
 
 <script type="module">
-import * as X from './engine.js?v=1';
+import * as X from './engine.js?v=2';
 {
 const {num,D,iso,today,addD,addM,diff,dim,INT,STEP,PER,ONCE,RS,known,capOf,yld,lastDebt,planYear}=X;
 /* ---------- helpers ---------- */
@@ -359,7 +357,7 @@ function fresh(){
     B('c6','Streaming','monthly',27),B('c6','Cloud storage'),B('c6','Apps'),B('c6','Travel')];
   const ac=(name,type)=>({id:uid(),name,type,bal:'',yld:'',...(type==='cc'?{apr:''}:{max:'1000'})});
   return {mmAdded:1,ccAdded:1,six:1,accounts:[ac('USAA Checking','checking'),ac('Chase Checking','checking'),ac('Chase Savings','savings'),ac('USAA Credit','cc'),ac('Chase Sapphire','cc'),ac('Chase Freedom','cc')],
-    income:{mode:'salary',salary:'',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:''},rs:{avg:'',days:'',dow:'2',pen:''},goal:'',cats,bills,once:[]};
+    income:{mode:'salary',salary:'',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:''},rs:{avg:'',days:'',dow:'2'},goal:'',cats,bills,once:[]};
 }
 /* bring any saved or synced setup up to date */
 function norm(T){
@@ -367,7 +365,7 @@ function norm(T){
   for(const a of T.accounts)if((a.type==='checking'||a.type==='savings')&&a.max==null)a.max='1000';
   /* the old starter accounts become the new ones, but only if nobody had filled them in */
   if(!T.six){T.six=1;const g=['Checking','Savings','Money market','Total credit card balance'];if(T.accounts.every(a=>g.includes(a.name)&&!num(a.bal)))T.accounts=fresh().accounts}
-  T.mmAdded=T.ccAdded=1;T.rs={avg:'',days:'',dow:'2',pen:'',...(T.rs||{})};T.goal??='';T.once??=[];return T;
+  T.mmAdded=T.ccAdded=1;T.rs={avg:'',days:'',dow:'2',...(T.rs||{})};delete T.rs.pen;T.goal??='';T.once??=[];return T;
 }
 const LKEY='budgetForecast.log';
 let S,LOG={},DEMO=false,EST,CL=null;
@@ -432,7 +430,7 @@ $('addAcct').onclick=()=>{S.accounts.push({id:uid(),name:'',type:'checking',bal:
 
 /* ---------- income ---------- */
 const IN=['salary','rate','hours','net','netPer','freq','next'];
-const RK=['avg','days','dow','pen'];$('r_dow').innerHTML=DOW.map((d,i)=>`<option value="${i}">${d}</option>`).join('');
+const RK=['avg','days','dow'];$('r_dow').innerHTML=DOW.map((d,i)=>`<option value="${i}">${d}</option>`).join('');
 function loadIncome(){for(const k of IN)$('i_'+k).value=S.income[k]??'';for(const k of RK)$('r_'+k).value=S.rs[k]??''}
 for(const k of RK)$('r_'+k).addEventListener('input',e=>{S.rs[k]=e.target.value;save()});
 function renderIncome(){
@@ -513,8 +511,8 @@ function renderToday(){
 function doneUI(){const x=LOG[DAY]||{},n=(x.in||[]).length+(x.out||[]).length;$('doneBtn').classList.toggle('on',!!x.done);$('doneBtn').textContent=x.done?'✓ This day is complete':n?"That's everything for this day":'Nothing happened this day'}
 function score(){
   const E=EST,g=goal(),pc=v=>v==null?'–':v.toFixed(0)+'%';
-  $('score').innerHTML=[['Income utilization',pc(E.util),E.util==null?'Add your income and bills to see this':`${money(E.exp)} a year going out, ${money(E.incPushed)} coming in. Goal: ${g}% or less`,E.util==null?'':E.util>100?'bad':E.util<=g?'good':''],
-    ...(num(S.rs.avg)||E.rs>0?[['Driving days, last 7',`${E.drove} of ${E.target}`,E.penalty>0?`${E.missed} missed: rideshare income counts ${Math.round(E.penalty*100)}% less until you drive again`:'On target, no penalty',E.penalty>0?'bad':'good']]:[]),
+  $('score').innerHTML=[['Income utilization',pc(E.util),E.util==null?'Add your income and bills to see this':`${money(E.exp)} a year going out, ${money(E.inc)} coming in. Goal: ${g}% or less`,E.util==null?'':E.util>100?'bad':E.util<=g?'good':''],
+    ...(num(S.rs.avg)||E.rs>0?[['Driving days, last 7',`${E.drove} of ${E.target}`,E.missed?`${E.missed} short of your target`:'On target',E.missed?'bad':'good']]:[]),
     ['Rideshare pace',money(E.rs),'A year, from your last two weeks of driving',''],['Cash minus cards',money(dda()-owed(),1),`${money(dda(),1)} in accounts, ${money(owed(),1)} owed`,'']]
     .filter(r=>r[0]!=='Rideshare pace'||E.rs>0).map(([a,b,c,cl])=>`<div class="stat ${cl}"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join('');
   const c=X.balanceCheck(S,LOG,DAY);
@@ -645,7 +643,7 @@ function renderSummary(){
   const inTxt=yInt>=1?`${money(inc.net)} take-home + ${money(yInt)} money market interest`:`${money(inc.net)} take-home`;
   const low=F.slice(0,N6+1).reduce((m,x)=>x.bal<m.bal?x:m,F[0]);
   const st=[
-    ['Income utilization',util==null?'–':util.toFixed(0)+'%',util==null?'Add your income':`${money(EST.exp)} of spending against ${money(EST.incPushed)} of income a year${EST.penalty>0?`, after a ${Math.round(EST.penalty*100)}% rideshare penalty for ${EST.missed} missed day${EST.missed>1?'s':''}`:''}`,util==null?'':util>100?'bad':util<=goal()?'good':''],
+    ['Income utilization',util==null?'–':util.toFixed(0)+'%',util==null?'Add your income':`${money(EST.exp)} of spending against ${money(EST.inc)} of income a year`,util==null?'':util>100?'bad':util<=goal()?'good':''],
     ['Left over each month',inAll>0?money((inAll-EST.exp)/12):'–',`Average income${yInt>=1?' (pay + interest)':''} minus spending over the next year, before one-time costs`,inAll>0&&inAll<EST.exp?'bad':''],
     ['Days of bill coverage',cover==null?'–':Math.floor(cover).toLocaleString(),cover==null?'Add your bills':`How long ${money(cash)} pays your bills with no more income`,cover!=null&&cover<30?'bad':''],
     ...(owed()>0||lastDebt(F)>=0?[['Credit card paid off',ccDay<0?'Not in 10 years':ccDay===0?'Today':`${ccDay.toLocaleString()} days`,(ccDay<0?'The balance never clears':ccDay===0?`Your spare cash covers the ${money(owed())} balance now`:`On ${fmtD(F[ccDay].d,1)}, paying only from cash above your account maximums`)+(cInt>=1?`. ${money(cInt)} of card interest in the next 6 months.`:''),ccDay<0?'bad':ccDay<=180?'good':'']]:[]),
@@ -770,7 +768,7 @@ $('sample').onclick=()=>{
   DEMO=true;S=fresh();LOG={};const t0=today(),A={Rent:1180,'Gas (utility)':40,Electricity:60,"Renter's insurance":13,Parking:90,Internet:55,Phone:65,'Car insurance':65,'Car upkeep':24,'Gas for the car':30,Groceries:85,Medications:20,'Gym membership':40,Streaming:15,'Cloud storage':2.99};
   for(const b of S.bills)if(A[b.name])b.amt=String(A[b.name]);
   ['1450','620','4500','900','1700','450'].forEach((v,i)=>S.accounts[i].bal=v);
-  const cof=B('c6','Coffee');S.bills.push(cof);S.rs={avg:'110',days:'5',dow:'2',pen:'10'};
+  const cof=B('c6','Coffee');S.bills.push(cof);S.rs={avg:'110',days:'5',dow:'2'};
   const by=n=>S.bills.find(b=>b.name===n).id;
   for(let i=-75;i<0;i++){const d=addD(t0,i),x={in:[],out:[],done:true},r=k=>Math.abs(Math.sin(i*k))*2;
     if(d.getDay()>1&&!(i>-20&&i%4===0))x.in.push({id:uid(),src:'rideshare',amt:(80+30*r(3)).toFixed(2)});

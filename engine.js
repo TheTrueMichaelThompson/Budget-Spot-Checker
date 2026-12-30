@@ -59,7 +59,7 @@ export const planYear = b => num(b.amt) * INT[b.int][1];
 
 /* ---------- check book ---------- */
 export const ONCE = 'once'; /* a one-off purchase: counted at face value over a year, never multiplied up */
-export const RS = { days: 5, pen: 10, dow: 2 }; /* rideshare defaults: days a week, % off per day missed, payout Tuesday */
+export const RS = { days: 5, dow: 2 }; /* rideshare defaults: days a week, payout Tuesday */
 export const known = x => !!x && !!(x.done || (x.in || []).length || (x.out || []).length);
 
 /* totals by date, so estimates for many dates are quick */
@@ -121,14 +121,14 @@ export function estimate(S, B, d) {
   const live = iso(d) === iso(today()) && !B.known.has(iso(d)), e = live ? addD(d, -1) : d; /* today counts once it's logged */
   const s14 = addD(e, -14), k14 = knownIn(B, s14, e), got = within(B.rs, s14, e), w = k14 / 14;
   const rs = (k14 ? (got + (14 - k14) * ((1 - w) * planD + w * got / k14)) / 14 : planD) * 365;
-  /* the push: every driving day missed in the last seven takes another `pen` percent off.
-     A day that wasn't logged counts as missed here, so skipping the log doesn't dodge it. */
+  /* driving days in the last seven against the target, as a reminder only: it changes no numbers.
+     A day that wasn't logged counts as missed. */
   let drove = 0; for (let i = 0; i < 7; i++) if (B.rs[iso(addD(e, -i))]) drove++;
   const seen = B.first ? Math.max(0, Math.min(7, diff(D(B.first), e) + 1)) : 0;
-  const missed = Math.max(0, Math.floor(target * seen / 7) - drove), penalty = 1 - (1 - clamp01(num(R.pen) / 100)) ** missed;
+  const missed = Math.max(0, Math.floor(target * seen / 7) - drove);
   const other = within(B.other, addM(d, -12), d);
-  const incTrue = job + rs + other, incPushed = job + rs * (1 - penalty) + other;
-  return { exp, once, lines, job, rs, other, inc: incTrue, incPushed, drove, target, missed, penalty, util: incPushed > 0 ? exp / incPushed * 100 : null };
+  const total = job + rs + other;
+  return { exp, once, lines, job, rs, other, inc: total, drove, target, missed, util: total > 0 ? exp / total * 100 : null };
 }
 /* utilization for every day from the first logged day (or `from`) through `to` */
 export function utilSeries(S, B, from, to) {
