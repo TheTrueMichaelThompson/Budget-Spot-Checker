@@ -30,7 +30,10 @@ export function taxes(g) {
   const ne = Math.max(0, brk(Math.max(0, g - 8850), NE) - 176);
   return { g, fed, ss, med, ne, net: g - fed - ss - med - ne };
 }
-export function hourlyGross(S) { const r = num(S.income.rate), h = num(S.income.hours); return 52 * (r * Math.min(h, 40) + 1.5 * r * Math.max(0, h - 40)); }
+export function hourlyGross(S) { const r = num(S.income.rate), h = num(S.income.hours); return 52 * (r * h + (S.income.ot ? .5 * r * Math.max(0, h - 40) : 0)); }
+/* hours typed into the hourly section can be rideshare hours: then they are driving income, checked against logged
+   driving, with no tax taken out. Regular money that arrives anyway (interest) is entered beside them. */
+export const rideHours = S => S.income.mode === 'hourly' && !!S.income.ride;
 export function income(S) {
   const I = S.income, per = PER[I.freq]; let t = null, net;
   if (I.mode === 'net') { const a = num(I.net); net = I.netPer === 'year' ? a : I.netPer === 'week' ? a * 52 : a * per; }
@@ -176,8 +179,11 @@ export function utilSeries(S, B, from, to) {
 export function plan(S) {
   const inc = income(S), I = S.income, lines = {}; let exp = 0;
   for (const b of S.bills) exp += lines[b.id] = planYear(b);
+  const dow = +{ ...RS, ...(S.rs || {}) }.dow;
+  if (rideHours(S)) { const rs = hourlyGross(S), amt = num(I.other), day = Math.min(28, Math.max(1, +I.otherDom || 1));
+    return { exp, once: 0, lines, dom: {}, job: amt * 12, rs, inc: amt * 12 + rs, dow, pay: { amt, per: 12, has: amt > 0, on: d => d.getDate() === day } }; }
   const rs = num((S.rs || {}).avg) * drivingTarget(S) * 365 / 7;
-  return { exp, once: 0, lines, dom: {}, job: inc.net, rs, inc: inc.net + rs, dow: +{ ...RS, ...(S.rs || {}) }.dow,
+  return { exp, once: 0, lines, dom: {}, job: inc.net, rs, inc: inc.net + rs, dow,
     pay: { amt: inc.check, per: inc.per, has: inc.check > 0 && (I.freq === 'semimonthly' || !!I.next), on: d => payOn(d, I) } };
 }
 export function estimate(S, B, d) {

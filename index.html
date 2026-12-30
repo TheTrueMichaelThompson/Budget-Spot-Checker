@@ -11,6 +11,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#f1f1ec);--mute:light-dark(#5d5d58,#a9a9a2);--plane:light-dark(#d8d8d4,#2b2b29);--line:light-dark(#c4c4bf,#3a3a37);--acc:#ffe600;--card:light-dark(#f2f2ef,#232321);--neg:light-dark(#d03b3b,#ff6b5e);--pos:light-dark(#17853a,#3fc56b);--grid:light-dark(#e6e6e2,#2f2f2d);--calc:light-dark(#5b2bb5,#b89cff);--card-c:light-dark(#f47230,#e76624)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 .wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
 h1,h2,h3{font-weight:500;line-height:1.05;margin:0}h2{font-size:22px;margin:0 0 14px}
@@ -159,6 +160,7 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
 .tax th{font-weight:500;color:var(--mute);font-size:14px}
 .tax tr.net td{font-weight:700;font-size:18px;border-bottom:0;border-top:2px solid var(--ink)}
 .tax td small{color:var(--mute);font-size:13px;margin-left:6px}
+.ck{display:flex;gap:10px;align-items:center;margin:12px 0 0;color:var(--ink);font-size:16px}.ck input{width:22px;min-height:22px;margin:0;flex:none}
 .payline{background:var(--card);border-radius:6px;padding:16px;margin-top:16px}
 .payline b{font-size:clamp(26px,5vw,34px);display:block;line-height:1.1}
 </style>
@@ -171,25 +173,28 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
     <div class="grid" id="inSalary"><label>Gross salary per year ($)<input type="number" inputmode="decimal" id="i_salary" placeholder="e.g. 55000"></label></div>
     <div id="inHourly">
       <div class="grid"><label>Hourly rate ($)<input type="number" inputmode="decimal" step="0.01" id="i_rate" placeholder="e.g. 22.50"></label><label>Hours per week<input type="number" inputmode="decimal" step="0.5" id="i_hours" placeholder="40"></label></div>
+      <label class="ck"><input type="checkbox" id="i_ot"><span>Pay 1.5x for hours over 40</span></label>
+      <label class="ck"><input type="checkbox" id="i_ride"><span>These are my rideshare hours</span></label>
+      <div id="rideX" hidden><div class="grid" style="margin-top:8px"><label>Other regular income per month ($)<input type="number" inputmode="decimal" step="0.01" id="i_other" placeholder="e.g. interest"></label><label>Lands on day<select id="i_otherDom"></select></label></div></div>
       <p class="note" id="otNote"></p>
     </div>
     <div class="grid" id="inNet"><label>Take-home amount ($)<input type="number" inputmode="decimal" step="0.01" id="i_net"></label>
       <label>That amount is per<select id="i_netPer"><option value="year">Year</option><option value="week">Week</option><option value="check">Paycheck</option></select></label></div>
   </div></section>
-  <section><div class="wrap">
+  <section style="border:0;padding-top:0"><div class="wrap"><div class="payline num" id="payline" style="margin-top:0"></div></div></section>
+  <section id="landSec"><div class="wrap">
     <h2>When the money lands</h2>
     <div class="grid">
       <label>Paid<select id="i_freq"><option value="weekly">Every week</option><option value="biweekly">Every two weeks</option><option value="semimonthly">Twice a month (15th &amp; last day)</option><option value="monthly">Once a month</option></select></label>
       <label id="nextWrap">Next payday<input type="date" id="i_next"></label>
     </div>
     <p class="note" id="freqNote"></p>
-    <div class="payline num" id="payline"></div>
   </div></section>
   <section><div class="wrap">
     <h2>Rideshare</h2>
-    <p class="note" style="margin-top:-8px">Your score and forecast use the driving you actually log. The first box only matters until two weeks are logged, and the target only sets the reminder.</p>
+    <p class="note" style="margin-top:-8px">Your score only ever uses the driving you log. <span id="r_avgN">Typical earnings are your plan for the forecast. </span>The weekly target only sets the reminder.</p>
     <div class="grid">
-      <label>Typical earnings per driving day ($)<input type="number" inputmode="decimal" step="1" id="r_avg"></label>
+      <label id="r_avgL">Typical earnings per driving day ($)<input type="number" inputmode="decimal" step="1" id="r_avg"></label>
       <label>Driving days you're aiming for each week<input type="number" inputmode="numeric" min="0" max="7" id="r_days" placeholder="5"></label>
       <label>Weekly payout lands on<select id="r_dow"></select></label>
     </div>
@@ -356,7 +361,7 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
 </div></nav>
 
 <script type="module">
-import * as X from './engine.js?v=4';
+import * as X from './engine.js?v=5';
 {
 const {num,D,iso,today,addD,addM,diff,dim,INT,STEP,PER,ONCE,RS,known,capOf,yld,lastDebt,planYear}=X;
 /* ---------- helpers ---------- */
@@ -387,7 +392,7 @@ function fresh(){
     B('c6','Streaming','monthly',27),B('c6','Cloud storage'),B('c6','Apps'),B('c6','Travel')];
   const ac=(name,type)=>({id:uid(),name,type,bal:'',yld:'',...(type==='cc'?{apr:''}:{max:'1000'})});
   return {mmAdded:1,ccAdded:1,six:1,accounts:[ac('USAA Checking','checking'),ac('Chase Checking','checking'),ac('Chase Savings','savings'),ac('USAA Credit','cc'),ac('Chase Sapphire','cc'),ac('Chase Freedom','cc')],
-    income:{mode:'salary',salary:'',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:''},rs:{avg:'',days:'',dow:'2'},goal:'',cats,bills,once:[]};
+    income:{mode:'salary',salary:'',rate:'',hours:'40',ot:false,ride:false,other:'',otherDom:'1',net:'',netPer:'year',freq:'biweekly',next:''},rs:{avg:'',days:'',dow:'2'},goal:'',cats,bills,once:[]};
 }
 /* bring any saved or synced setup up to date */
 function norm(T){
@@ -463,22 +468,31 @@ $('addAcct').onclick=()=>{S.accounts.push({id:uid(),name:'',type:'checking',bal:
 /* ---------- income ---------- */
 const IN=['salary','rate','hours','net','netPer','freq','next'];
 const RK=['avg','days','dow'];$('r_dow').innerHTML=DOW.map((d,i)=>`<option value="${i}">${d}</option>`).join('');
-function loadIncome(){for(const k of IN)$('i_'+k).value=S.income[k]??'';for(const k of RK)$('r_'+k).value=S.rs[k]??''}
+$('i_otherDom').innerHTML=Array.from({length:28},(_,i)=>`<option>${i+1}</option>`).join('');
+function loadIncome(){for(const k of IN)$('i_'+k).value=S.income[k]??'';$('i_ot').checked=!!S.income.ot;$('i_ride').checked=!!S.income.ride;$('i_other').value=S.income.other??'';$('i_otherDom').value=S.income.otherDom||1;for(const k of RK)$('r_'+k).value=S.rs[k]??''}
 for(const k of RK)$('r_'+k).addEventListener('input',e=>{S.rs[k]=e.target.value;save()});
 function renderIncome(){
   const I=S.income,inc=income();
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===I.mode));
-  $('inSalary').hidden=I.mode!=='salary';$('inHourly').hidden=I.mode!=='hourly';$('inNet').hidden=I.mode!=='net';$('taxSec').hidden=I.mode==='net';
+  $('inSalary').hidden=I.mode!=='salary';$('inHourly').hidden=I.mode!=='hourly';$('inNet').hidden=I.mode!=='net';const ride=X.rideHours(S);$('taxSec').hidden=I.mode==='net'||ride;$('landSec').hidden=ride;$('rideX').hidden=!ride;$('r_avgL').hidden=$('r_avgN').hidden=ride;
   const h=num(I.hours),r=num(I.rate);
-  $('otNote').textContent=I.mode==='hourly'&&r?(h>40?`40 h at ${money(r,1)} + ${+(h-40).toFixed(2)} h overtime at ${money(r*1.5,1)} = ${money(hourlyGross()/52,1)} gross a week.`:`${money(hourlyGross()/52,1)} gross a week. Hours over 40 are paid at time and a half.`):'';
+const over=h>40?(I.ot?`Includes ${+(h-40).toFixed(2)} h of overtime at ${money(r*1.5,1)}. `:`All ${h} hours at the normal rate. `):'';
+  $('otNote').textContent=I.mode==='hourly'&&r?`${over}${money(hourlyGross()/52,1)} a week before ${ride?'gas and taxes. Nothing is withheld from rideshare pay, so part of this is owed at tax time.':'taxes.'}`:'';
   const semi=I.freq==='semimonthly';$('nextWrap').hidden=semi;
   $('freqNote').innerHTML=semi?'Paid on the 15th and on the last day of each month.':!I.next?'<span class="warn">Pick your next payday so paychecks show up in the forecast.</span>':I.freq==='monthly'?`Paid on day ${D(I.next).getDate()} of each month (or the month's last day if it's shorter).`:'';
-  $('payline').innerHTML=inc.net>0?`<span class="note">Take-home per paycheck</span><b>${money(inc.check,1)}</b><span class="note">${money(inc.net)} a year · ${money(inc.net/12)} a month on average · ${inc.per} paychecks a year</span>`:'<span class="note">Enter your pay above to see your take-home per paycheck.</span>';
+  if(ride){const p=X.plan(S);$('payline').innerHTML=p.inc?`<span class="note">Planned income</span><b>${money(p.inc/12)} a month</b><span class="note">${money(p.rs/12)} driving${p.job?` + ${money(p.job/12)} other`:''}. Once two weeks are logged, the forecast uses your real driving if it's lower.</span>`:'<span class="note">Enter your hourly rate and hours to see your planned income.</span>'}
+  else $('payline').innerHTML=inc.net>0?`<span class="note">Take-home per paycheck</span><b>${money(inc.check,1)}</b><span class="note">${money(inc.net)} a year · ${money(inc.net/12)} a month on average · ${inc.per} paychecks a year</span>`:'<span class="note">Enter your pay above to see your take-home per paycheck.</span>';
   if(inc.t){const t=inc.t,p=inc.per,g=t.g||1,row=(n,v,cl='')=>`<tr class="${cl}"><td>${n}</td><td>${money(v)}${cl?'':`<small>${(v/g*100).toFixed(1)}%</small>`}</td><td>${money(v/p,1)}</td></tr>`;
     $('taxTb').innerHTML=`<tr><td>Gross pay</td><td>${money(t.g)}</td><td>${money(t.g/p,1)}</td></tr>`+row('Federal income tax',t.fed)+row('Social Security',t.ss)+row('Medicare',t.med)+row('Nebraska income tax',t.ne)+row('Take-home',t.net,'net');}
   head();
 }
 document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(!b)return;S.income.mode=b.dataset.mode;save();renderIncome()});
+$('i_ot').onchange=e=>{S.income.ot=e.target.checked;save();renderIncome()};
+$('i_ride').onchange=e=>{const I=S.income;I.ride=e.target.checked;
+  /* the monthly take-home already entered (interest, say) moves next to the hours instead of being lost */
+  if(I.ride&&(I.other==null||I.other==='')&&num(I.net)&&I.freq==='monthly'&&I.netPer==='check'){I.other=I.net;I.otherDom=Math.min(28,I.next?D(I.next).getDate():1)}
+  save();loadIncome();renderIncome()};
+for(const k of['other','otherDom'])$('i_'+k).addEventListener('input',e=>{S.income[k]=e.target.value;save();renderIncome()});
 for(const k of IN)$('i_'+k).addEventListener('input',e=>{S.income[k]=e.target.value;save();renderIncome()});
 
 /* ---------- bills ---------- */
