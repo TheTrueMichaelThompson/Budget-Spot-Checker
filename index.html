@@ -87,7 +87,7 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
     <h2>Money in</h2>
     <div class="ents" id="insL"></div>
     <div class="ln in"><label>Amount ($)<input type="number" inputmode="decimal" step="0.01" id="inAmt"></label>
-      <label>From<select id="inSrc"><option value="rideshare">Rideshare: earned today</option><option value="job">Paycheck (take-home)</option><option value="other">Other income</option><option value="payout">Rideshare payout landed (already counted)</option></select></label>
+      <label>From<select id="inSrc"><option value="rideshare">Rideshare: earned today</option><option value="job">Paycheck or regular deposit</option><option value="other">Other income</option><option value="payout">Rideshare payout landed (already counted)</option></select></label>
       <button type="button" id="inAdd">Add</button></div>
     <p class="note" style="margin-top:8px">Log rideshare on the day you drove, using the total from the driver app. When the weekly payout lands, log that as a payout so it isn't counted twice.</p>
   </div></section>
@@ -305,6 +305,13 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
     <h2>Sync across devices</h2>
     <p id="syTxt" style="margin:-6px 0 10px"></p>
     <div class="row" style="margin:0 0 18px"><button type="button" id="syIn" hidden>Sign in with Google</button><button type="button" id="syOut" hidden>Sign out on this device</button></div>
+    <h2>Load past transactions</h2>
+    <p class="note" style="margin-top:-8px">Adds a check book file made from your statements. Anything you logged yourself stays. Loading a newer file replaces only what the last file added.</p>
+    <input type="file" id="impF" accept=".json,application/json" aria-label="Check book file">
+    <div id="impP" hidden style="margin:12px 0;padding:14px 16px;background:var(--card);border-radius:6px"><div id="impT"></div>
+      <label id="impIncL" style="display:flex;gap:10px;align-items:center;margin:10px 0"><input type="checkbox" id="impInc" checked style="width:22px;min-height:22px;margin:0"><span id="impIncT"></span></label>
+      <div class="row"><button type="button" id="impGo" style="font-weight:700">Add to my check book</button><button type="button" id="impNo">Cancel</button></div></div>
+    <p id="impM" role="status" style="margin:8px 0 18px"></p>
     <details><summary>Backup, sample numbers and reset</summary>
       <p class="note">The backup text holds everything, including your check book.</p>
       <div class="row"><button type="button" id="bkCopy">Copy backup</button><button type="button" id="bkRestore">Restore from text below</button></div>
@@ -489,7 +496,7 @@ const tonight=()=>{const n=new Date();return iso(n.getHours()<4?addD(today(),-1)
 let DAY=tonight();
 const dayRec=()=>LOG[DAY]??={in:[],out:[],done:false,bal:{}};
 const tidy=()=>{const x=LOG[DAY];if(x&&!known(x)&&!Object.values(x.bal||{}).some(v=>v!==''&&v!=null))delete LOG[DAY]};
-const SRC={rideshare:'Rideshare earned',job:'Paycheck',other:'Other income',payout:'Rideshare payout landed'};
+const SRC={rideshare:'Rideshare earned',job:'Paycheck or regular deposit',other:'Other income',payout:'Rideshare payout landed'};
 const lineName=id=>id===ONCE?'One-off':(S.bills.find(b=>b.id===id)||{}).name||'Removed line';
 function renderToday(){
   $('dDate').value=DAY;$('dDate').max=iso(today());$('dNext').disabled=DAY>=iso(today());
@@ -498,7 +505,7 @@ function renderToday(){
   $('strip').innerHTML=h;
   const first=Object.keys(LOG).filter(k=>known(LOG[k])).sort()[0];let miss=0;if(first)for(let d=addD(D(first),1);d<t0;d=addD(d,1))if(!known(LOG[iso(d)])&&diff(d,t0)<14)miss++;
   $('dayNote').textContent=!first?'Start tonight. Each logged day makes the estimates more yours.':miss?`${miss} of the last two weeks' days ${miss>1?"aren't":"isn't"} logged. Those count as unknown, not as $0. Tap one to fill it in.`:'Every day since you started is logged.';
-  $('insL').innerHTML=(x.in||[]).map(i=>`<div class="ent"><span>${SRC[i.src]||'Income'}</span><b>${money(num(i.amt),1)}</b><button type="button" class="x" data-xi="${i.id}" aria-label="Remove">×</button></div>`).join('');
+  $('insL').innerHTML=(x.in||[]).map(i=>`<div class="ent"><span>${SRC[i.src]||'Income'}${i.note?`<small>${esc(i.note)}</small>`:''}</span><b>${money(num(i.amt),1)}</b><button type="button" class="x" data-xi="${i.id}" aria-label="Remove">×</button></div>`).join('');
   $('outL').innerHTML=(x.out||[]).map(o=>`<div class="ent"><span>${esc(lineName(o.bill))}${o.note?`<small>${esc(o.note)}</small>`:''}</span><b>${money(num(o.amt),1)}</b><button type="button" class="x" data-xo="${o.id}" aria-label="Remove">×</button></div>`).join('');
   const sel=$('outBill').value;
   $('outBill').innerHTML='<option value="">Pick a line…</option>'+S.cats.map(c=>{const L=S.bills.filter(b=>b.cat===c.id&&b.name);return L.length?`<optgroup label="${esc(c.name)}">${L.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</optgroup>`:''}).join('')+`<option value="${ONCE}">One-off (a repair, a gift…)</option><option value="__new">+ New line…</option>`;
@@ -759,6 +766,33 @@ $('tm').addEventListener('click',e=>{const t=e.target.closest('[data-b]');if(!t)
 
 let rz;const ro=new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(()=>{if(cur==='summary'){const n=F.findIndex(x=>x.short>0);drawChart(billsYear()/2,n);renderTree()}},80)});
 ro.observe($('chartBox'));ro.observe($('tm'));
+
+/* ---------- load a check book file ----------
+   {kind:'budget-checkbook', lines:[{name,cat,plan}], income:{...}, days:{date:{in:[{src,amt,note}],out:[{line,amt,note}],done}}}
+   Loaded entries carry imp:1 so a newer file can replace them without touching what was typed in. */
+let IMP=null,UNDO=null;
+const same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
+$('impF').onchange=async e=>{const f=e.target.files[0];if(!f)return;IMP=null;$('impM').textContent='';
+  try{const p=JSON.parse(await f.text());if(p.kind!=='budget-checkbook'||!p.days)throw 0;IMP=p}catch(x){$('impP').hidden=true;$('impM').textContent="That isn't a check book file.";return}
+  const k=Object.keys(IMP.days).sort(),o=k.flatMap(d=>IMP.days[d].out||[]),i=k.flatMap(d=>IMP.days[d].in||[]),fresh_=(IMP.lines||[]).filter(l=>!S.bills.some(b=>same(b.name,l.name))),t=a=>a.reduce((q,x)=>q+num(x.amt),0);
+  $('impT').innerHTML=`<b>${fmtD(D(k[0]),1)} to ${fmtD(D(k[k.length-1]),1)}</b><br>${o.length} purchases, ${money(t(o),1)}<br>${i.length} deposits, ${money(t(i),1)}${fresh_.length?`<br>New lines: ${fresh_.map(l=>esc(l.name)).join(', ')}`:''}`;
+  $('impIncL').hidden=!IMP.income;$('impIncT').textContent=IMP.incomeNote||'Use the income settings in this file';$('impP').hidden=false};
+$('impNo').onclick=()=>{IMP=null;$('impP').hidden=true;$('impF').value=''};
+$('impGo').onclick=()=>{if(!IMP)return;UNDO=JSON.stringify({S,LOG});
+  for(const d in LOG){const x=LOG[d],had=(x.in||[]).concat(x.out||[]).some(q=>q.imp);if(!had&&!x.impDone)continue;x.in=(x.in||[]).filter(q=>!q.imp);x.out=(x.out||[]).filter(q=>!q.imp);if(x.impDone){delete x.impDone;x.done=false}
+    if(!known(x)&&!Object.values(x.bal||{}).some(v=>v!==''&&v!=null))delete LOG[d]}
+  const id={once:ONCE};
+  for(const l of IMP.lines||[]){let b=S.bills.find(q=>same(q.name,l.name));
+    if(!b){let c=S.cats.find(q=>same(q.name,l.cat));if(!c){const used=new Set(S.cats.map(q=>q.s));let n=0;while(used.has(n))n++;c={id:uid(),name:l.cat,s:n};S.cats.push(c)}b=B(c.id,l.name);S.bills.push(b)}
+    if(l.plan&&!num(b.amt))Object.assign(b,l.plan);id[l.name]=b.id}
+  for(const d in IMP.days){const y=IMP.days[d],x=LOG[d]??={in:[],out:[],done:false,bal:{}};
+    (x.in??=[]).push(...(y.in||[]).map(q=>({id:uid(),src:q.src,amt:q.amt,...(q.note?{note:q.note}:{}),imp:1})));
+    (x.out??=[]).push(...(y.out||[]).map(q=>({id:uid(),bill:id[q.line]||ONCE,amt:q.amt,note:q.note||'',imp:1})));
+    if(y.done&&!x.done){x.done=true;x.impDone=1}}
+  if(IMP.income&&$('impInc').checked)Object.assign(S.income,IMP.income);
+  const n=Object.keys(IMP.days).length;IMP=null;$('impP').hidden=true;$('impF').value='';save();loadAll();
+  $('impM').innerHTML=`Added ${n} days. <button type="button" id="impU" style="min-height:36px;padding:4px 12px;font-size:14px;margin-left:8px">Undo</button>`;
+  $('impU').onclick=()=>{const u=JSON.parse(UNDO);S=u.S;LOG=u.LOG;UNDO=null;save();loadAll();$('impM').textContent='Undone.'}};
 
 /* ---------- backup / sample / reset ---------- */
 $('bkCopy').onclick=async()=>{const t=JSON.stringify({...S,log:LOG});$('bk').value=t;try{await navigator.clipboard.writeText(t);$('bkMsg').textContent='Backup copied.'}catch(e){$('bk').select();$('bkMsg').textContent='Selected. Copy it from the box.'}};
