@@ -91,13 +91,7 @@ export function lineYear(b, B, d) {
   const plan = planYear(b), log = B.out[b.id], start = addM(d, -3);
   if (!log) return plan && b.int === 'weekly' && B.first ? flexible(0) : plan;
   if (num(b.amt) && b.int === 'monthly') {
-    const dom = Math.min(28, Math.max(1, +b.dom || 1)), dues = [];
-    let u = new Date(d.getFullYear(), d.getMonth(), dom); if (u > d) u = addM(u, -1);
-    for (let k = 0; k < 3; k++) { dues.push([u, null]); u = addM(u, -1); }
-    for (const p in log) { const pd = D(p); if (pd > d) continue;
-      let best = null; for (const q of dues) { const g = Math.abs(diff(q[0], pd)); if (g <= 15 && (!best || g < Math.abs(diff(best[0], pd)))) best = q; }
-      if (best) best[1] = (best[1] || 0) + log[p]; }
-    return sum(dues.map(q => q[1] ?? num(b.amt))) * 4;
+    return sum(dueBuckets(b, log, d).map(v => v ?? num(b.amt))) * 4;
   }
   if (num(b.amt) && STEP[b.int]) { const f = INT[b.int][1], got = within(log, addD(d, -Math.round(365 / f)), d); return got ? got * f : plan; }
   return flexible(within(log, start, d));
@@ -108,34 +102,78 @@ export function lineYear(b, B, d) {
   }
 }
 
-/* Best current estimate of yearly income and spending, as of date d. */
+/* ---------- looking back: what really happened ----------
+   Everything here comes from the check book alone. Planned amounts, planned driving days and typical
+   earnings are never used, so changing the setup can't change the past. */
+
+/* one line's real yearly pace as of d, or null if nothing had been logged on it by then */
+function lineActual(b, B, d) {
+  const all = B.out[b.id], z = iso(d), log = {}; let last = null;
+  for (const k in all || {}) if (k <= z) { log[k] = all[k]; if (!last || k > last) last = k; }
+  if (!last) return null;
+  if (b.int === 'monthly' && num(b.amt)) {
+    /* a fixed bill: its last three due dates. One that isn't logged yet repeats the last real payment;
+       two in a row with nothing logged means it has stopped. */
+    const q = dueBuckets(b, log, d), gone = q[0] == null && q[1] == null, fill = gone ? 0 : q.find(v => v != null);
+    return sum(q.map(v => v ?? fill)) * 4;
+  }
+  if (num(b.amt) && STEP[b.int]) { const f = INT[b.int][1], n = Math.round(365 / f), got = within(log, addD(d, -n), d); return got ? got * f : diff(D(last), d) <= n * 1.25 ? log[last] * f : 0; }
+  /* everything else: average per logged day over the last three months */
+  const start = addM(d, -3), k = knownIn(B, start, d);
+  return k ? within(log, start, d) / k * 365 : 0;
+}
+/* totals logged for a monthly bill's last three due dates, newest first; null where there were none */
+function dueBuckets(b, log, d) {
+  const dom = Math.min(28, Math.max(1, +b.dom || 1)), dues = [];
+  let u = new Date(d.getFullYear(), d.getMonth(), dom); if (u > d) u = addM(u, -1);
+  for (let k = 0; k < 3; k++) { dues.push([u, null]); u = addM(u, -1); }
+  for (const p in log) { const pd = D(p); if (pd > d) continue;
+    let best = null; for (const q of dues) { const g = Math.abs(diff(q[0], pd)); if (g <= 15 && (!best || g < Math.abs(diff(best[0], pd)))) best = q; }
+    if (best) best[1] = (best[1] || 0) + log[p]; }
+  return dues.map(q => q[1]);
+}
+/* regular deposits: the average of the last three, times how often they have really been landing */
+function regularIncome(B, d) {
+  const c = B.checks.filter(([k]) => k <= iso(d) && D(k) > addD(d, -183)); if (!c.length) return 0;
+  const byDay = {}; for (const [k, a] of c) byDay[k] = (byDay[k] || 0) + a;
+  const ks = Object.keys(byDay).sort(), gaps = ks.slice(1).map((k, i) => diff(D(ks[i]), D(k))).sort((a, b) => a - b);
+  if (!gaps.length) return diff(D(ks[0]), d) <= 61 ? byDay[ks[0]] * 12 : 0; /* one so far: taken as monthly until a second shows the real rhythm */
+  const g = gaps[Math.floor((gaps.length - 1) / 2)], per = g <= 10 ? 52 : g <= 14 ? 26 : g <= 22 ? 24 : g <= 45 ? 12 : 365 / g;
+  if (diff(D(ks[ks.length - 1]), d) > 2 * 365 / per) return 0; /* two missed in a row: it has stopped */
+  const r = ks.slice(-3); return sum(r.map(k => byDay[k])) / r.length * per;
+}
+export function actual(S, B, d) {
+  const lines = {}, unlogged = []; let exp = 0;
+  for (const b of S.bills) { const v = lineActual(b, B, d); if (v == null) { if (planYear(b)) unlogged.push(b); } else exp += lines[b.id] = v; }
+  const once = within(B.once, addM(d, -12), d); exp += once;
+  /* today only counts once it's logged */
+  const e = iso(d) === iso(today()) && !B.known.has(iso(d)) ? addD(d, -1) : d;
+  /* rideshare: exactly the last two weeks. A day with nothing logged earned nothing. */
+  const rs = within(B.rs, addD(e, -14), e) / 14 * 365, job = regularIncome(B, d), other = within(B.other, addM(d, -12), d), inc = job + rs + other;
+  let drove = 0; for (let i = 0; i < 7; i++) if (B.rs[iso(addD(e, -i))]) drove++;
+  return { exp, once, lines, unlogged, job, rs, other, inc, drove, util: inc > 0 ? exp / inc * 100 : null };
+}
+/* driving days in the last seven against the weekly target: a reminder only, it changes no numbers */
+export function drivingTarget(S) { return Math.max(0, Math.min(7, num({ ...RS, ...(S.rs || {}) }.days || RS.days))); }
+/* utilization day by day. The first month is skipped, because a month of data is the least that says anything. */
+export function utilSeries(S, B, from, to) {
+  if (!B.first) return [];
+  let d = D(B.first); if (addD(d, 30) <= to) d = addD(d, 30); if (d < from) d = from;
+  const out = []; for (; d <= to; d = addD(d, 1)) out.push({ d, u: actual(S, B, d).util });
+  return out;
+}
+
+/* ---------- looking ahead: what the forecast runs on ----------
+   Real spending where the check book has it, the plan where it doesn't. Driving is always the real pace
+   once two weeks are logged; the "typical earnings" boxes only matter before that. */
 export function estimate(S, B, d) {
   const lines = {}; let exp = 0;
   for (const b of S.bills) exp += lines[b.id] = lineYear(b, B, d);
   const once = within(B.once, addM(d, -12), d); exp += once;
-  /* paychecks: the last three logged in 45 days, else the Income page */
   const inc = income(S), recent = B.checks.filter(([k]) => k <= iso(d) && D(k) > addD(d, -45)).slice(-3);
   const job = recent.length ? sum(recent.map(c => c[1])) / recent.length * inc.per : inc.net;
-  /* rideshare: a two-week window, short on purpose. Two whole weeks, so a normal rest day doesn't swing it. */
-  const R = { ...RS, ...(S.rs || {}) }, target = Math.max(0, Math.min(7, num(R.days))), planD = num(R.avg) * target / 7;
-  const live = iso(d) === iso(today()) && !B.known.has(iso(d)), e = live ? addD(d, -1) : d; /* today counts once it's logged */
-  const s14 = addD(e, -14), k14 = knownIn(B, s14, e), got = within(B.rs, s14, e), w = k14 / 14;
-  const rs = (k14 ? (got + (14 - k14) * ((1 - w) * planD + w * got / k14)) / 14 : planD) * 365;
-  /* driving days in the last seven against the target, as a reminder only: it changes no numbers.
-     A day that wasn't logged counts as missed. */
-  let drove = 0; for (let i = 0; i < 7; i++) if (B.rs[iso(addD(e, -i))]) drove++;
-  const seen = B.first ? Math.max(0, Math.min(7, diff(D(B.first), e) + 1)) : 0;
-  const missed = Math.max(0, Math.floor(target * seen / 7) - drove);
-  const other = within(B.other, addM(d, -12), d);
-  const total = job + rs + other;
-  return { exp, once, lines, job, rs, other, inc: total, drove, target, missed, util: total > 0 ? exp / total * 100 : null };
-}
-/* utilization for every day from the first logged day (or `from`) through `to` */
-export function utilSeries(S, B, from, to) {
-  if (!B.first) return [];
-  const out = []; let d = D(B.first); if (d < from) d = from;
-  for (; d <= to; d = addD(d, 1)) out.push({ d, u: estimate(S, B, d).util });
-  return out;
+  const rs = B.known.size >= 14 ? actual(S, B, d).rs : num((S.rs || {}).avg) * drivingTarget(S) * 365 / 7, other = within(B.other, addM(d, -12), d);
+  return { exp, once, lines, job, rs, other, inc: job + rs + other };
 }
 
 /* ---------- accounts ---------- */
