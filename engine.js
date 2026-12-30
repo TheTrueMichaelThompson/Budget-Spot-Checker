@@ -132,16 +132,20 @@ function dueBuckets(b, log, d) {
     if (best) best[1] = (best[1] || 0) + log[p]; }
   return dues.map(q => q[1]);
 }
-/* regular deposits: the average of the last three, times how often they have really been landing */
-function regularIncome(B, d) {
-  const c = B.checks.filter(([k]) => k <= iso(d) && D(k) > addD(d, -183)); if (!c.length) return 0;
+/* regular deposits: the average of the last three, and how often they have really been landing.
+   null when there are none, or when two in a row are missing (it has stopped) */
+export function deposits(B, d) {
+  const c = B.checks.filter(([k]) => k <= iso(d) && D(k) > addD(d, -183)); if (!c.length) return null;
   const byDay = {}; for (const [k, a] of c) byDay[k] = (byDay[k] || 0) + a;
-  const ks = Object.keys(byDay).sort(), gaps = ks.slice(1).map((k, i) => diff(D(ks[i]), D(k))).sort((a, b) => a - b);
-  if (!gaps.length) return diff(D(ks[0]), d) <= 61 ? byDay[ks[0]] * 12 : 0; /* one so far: taken as monthly until a second shows the real rhythm */
-  const g = gaps[Math.floor((gaps.length - 1) / 2)], per = g <= 10 ? 52 : g <= 14 ? 26 : g <= 22 ? 24 : g <= 45 ? 12 : 365 / g;
-  if (diff(D(ks[ks.length - 1]), d) > 2 * 365 / per) return 0; /* two missed in a row: it has stopped */
-  const r = ks.slice(-3); return sum(r.map(k => byDay[k])) / r.length * per;
+  const ks = Object.keys(byDay).sort(), last = D(ks[ks.length - 1]), gaps = ks.slice(1).map((k, i) => diff(D(ks[i]), D(k))).sort((a, b) => a - b);
+  /* a single deposit is taken as monthly until a second shows the real rhythm */
+  const g = gaps.length ? gaps[Math.floor((gaps.length - 1) / 2)] : 30, per = g <= 10 ? 52 : g <= 14 ? 26 : g <= 22 ? 24 : g <= 45 ? 12 : 365 / g;
+  const every = per === 52 ? 7 : per === 26 ? 14 : per === 24 ? 15 : per === 12 ? 30.4 : g, r = ks.slice(-3);
+  return { amt: sum(r.map(k => byDay[k])) / r.length, per, every, last, stopped: diff(last, d) > 2 * every, late: diff(last, d) > every * 1.4,
+    dom: mid(ks.slice(-4).map(k => { const n = D(k).getDate(); return n > 24 ? n - 31 : n; })) };
 }
+const regularIncome = (B, d) => { const r = deposits(B, d); return r && !r.stopped ? r.amt * r.per : 0; };
+const mid = a => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) / 2)];
 export function actual(S, B, d) {
   const lines = {}, unlogged = []; let exp = 0;
   for (const b of S.bills) { const v = lineActual(b, B, d); if (v == null) { if (planYear(b)) unlogged.push(b); } else exp += lines[b.id] = v; }
@@ -163,17 +167,51 @@ export function utilSeries(S, B, from, to) {
   return out;
 }
 
-/* ---------- looking ahead: what the forecast runs on ----------
-   Real spending where the check book has it, the plan where it doesn't. Driving is always the real pace
-   once two weeks are logged; the "typical earnings" boxes only matter before that. */
+/* ---------- looking ahead ----------
+   Two versions of the future, both fed to forecast():
+     plan()     exactly what was typed into Setup
+     estimate() pessimistic on purpose: for every item, the higher spending figure and the lower income
+                figure, whether that comes from the plan or from the check book. Due dates and pay dates
+                are the ones the check book shows, where it has enough to show them. */
+export function plan(S) {
+  const inc = income(S), I = S.income, lines = {}; let exp = 0;
+  for (const b of S.bills) exp += lines[b.id] = planYear(b);
+  const rs = num((S.rs || {}).avg) * drivingTarget(S) * 365 / 7;
+  return { exp, once: 0, lines, dom: {}, job: inc.net, rs, inc: inc.net + rs, dow: +{ ...RS, ...(S.rs || {}) }.dow,
+    pay: { amt: inc.check, per: inc.per, has: inc.check > 0 && (I.freq === 'semimonthly' || !!I.next), on: d => payOn(d, I) } };
+}
 export function estimate(S, B, d) {
-  const lines = {}; let exp = 0;
-  for (const b of S.bills) exp += lines[b.id] = lineYear(b, B, d);
-  const once = within(B.once, addM(d, -12), d); exp += once;
-  const inc = income(S), recent = B.checks.filter(([k]) => k <= iso(d) && D(k) > addD(d, -45)).slice(-3);
-  const job = recent.length ? sum(recent.map(c => c[1])) / recent.length * inc.per : inc.net;
-  const rs = B.known.size >= 14 ? actual(S, B, d).rs : num((S.rs || {}).avg) * drivingTarget(S) * 365 / 7, other = within(B.other, addM(d, -12), d);
-  return { exp, once, lines, job, rs, other, inc: job + rs + other };
+  const P = plan(S), lines = {}, dom = {}; let exp = 0;
+  for (const b of S.bills) { exp += lines[b.id] = Math.max(P.lines[b.id], lineYear(b, B, d)); const m = realDay(b, B, d); if (m) dom[b.id] = m; }
+  /* one-offs: everything counts at the pace of the last three months, so a surprise fades out after that */
+  const once = B.first ? within(B.once, addM(d, -3), d) / Math.max(30, Math.min(diff(addM(d, -3), d), diff(D(B.first), d) + 1)) * 365 : 0; exp += once;
+  const low = (planned, real) => planned > 0 ? Math.min(planned, real) : real;
+  const r = deposits(B, d), job = r ? low(P.job, r.stopped ? 0 : r.amt * r.per) : P.job;
+  const pay = !r ? P.pay : { amt: job / r.per, per: r.per, has: job > 0, on: r.per === 12
+    ? x => x.getDate() === (r.dom > 0 ? r.dom : dim(x.getFullYear(), x.getMonth()) + r.dom)
+    : x => { const k = diff(r.last, x); return k > 0 && Math.floor(k / r.every) !== Math.floor((k - 1) / r.every); } };
+  const rs = B.known.size >= 14 ? low(P.rs, actual(S, B, d).rs) : P.rs;
+  return { exp, once, lines, dom, job, rs, inc: job + rs, dow: P.dow, pay };
+}
+/* the day of the month a fixed bill really gets paid, once two payments show it */
+function realDay(b, B, d) {
+  if (b.int !== 'monthly' || !num(b.amt)) return 0;
+  const due = Math.min(28, Math.max(1, +b.dom || 1)), off = [];
+  for (const k of Object.keys(B.out[b.id] || {}).sort().reverse()) { const p = D(k); if (p > d) continue; if (off.length === 4) break;
+    const near = [-1, 0, 1].map(m => diff(new Date(p.getFullYear(), p.getMonth() + m, due), p)); off.push(near.reduce((a, x) => Math.abs(x) < Math.abs(a) ? x : a)); }
+  return off.length < 2 ? 0 : Math.max(1, Math.min(28, due + mid(off)));
+}
+/* things that should be in the check book by now and aren't. They stay in the forecast either way.
+   A bill is given ten days past its due date. */
+export function missing(S, B, d) {
+  const out = []; if (!B.first) return out;
+  for (const b of S.bills) { if (b.int !== 'monthly' || !num(b.amt)) continue;
+    const dom = Math.min(28, Math.max(1, +b.dom || 1)); let u = new Date(d.getFullYear(), d.getMonth(), dom); if (addD(u, 10) > d) u = addM(u, -1);
+    if (u < D(B.first)) continue;
+    const pays = Object.keys(B.out[b.id] || {}).filter(k => k <= iso(d)).sort(); if (pays.some(k => Math.abs(diff(u, D(k))) <= 15)) continue;
+    const last = pays[pays.length - 1] || null; out.push({ kind: 'bill', id: b.id, name: b.name || 'A bill', due: iso(u), last, amt: last ? B.out[b.id][last] : num(b.amt) }); }
+  const r = deposits(B, d); if (r && r.late) out.push({ kind: 'job', name: 'Regular deposit', due: iso(d), last: iso(r.last), amt: null });
+  return out;
 }
 
 /* ---------- accounts ---------- */
@@ -190,18 +228,17 @@ export const owed = S => sum(S.accounts.map(x => x.type === 'cc' ? Math.abs(num(
    Pay goes to checking; spending draws checking, then savings, then money market, then the card.
    At the end of each day, checking above its maximum pays the card first, and only what's left moves on
    to savings. Savings never pays the card. With a money market, cash above every maximum pays it too.
-   `E` is an estimate(): bill lines use real spending where there is any.
+   `E` is an estimate() or a plan().
    S.balDate says the balances are as of the END of that day, so anything due since then is still applied
    and nothing up to then is counted twice. `extra` = additional take-home a month. */
 export function forecast(S, E, days, evDays, extra = 0) {
-  const t0 = today(), inc = income(S), I = S.income, out = [], apr = cardApr(S);
+  const t0 = today(), out = [], apr = cardApr(S);
   const base = S.balDate && S.balDate <= iso(t0) && diff(D(S.balDate), t0) <= 45 ? addD(D(S.balDate), 1) : t0;
-  const check = E.job / inc.per, R = { ...RS, ...(S.rs || {}) }, rsWk = E.rs / 52;
-  const hasPay = check > 0 && (I.freq === 'semimonthly' || !!I.next), xc = extra * 12 / inc.per;
-  /* each line's amount per due date; lines with no schedule or no planned amount are spread evenly over every day */
-  const dated = [], free = []; let drip = 0;
+  const check = E.pay.amt, hasPay = E.pay.has, xc = extra * 12 / E.pay.per, rsWk = E.rs / 52;
+  /* each line's amount per due date; one-offs, and lines with no schedule or no planned amount, are spread evenly over every day */
+  const dated = []; let drip = E.once / 365;
   for (const b of S.bills) { const y = E.lines[b.id]; if (!(y > 0)) continue;
-    if (!num(b.amt)) { drip += y / 365; free.push([b, y / 365]); } else if (STEP[b.int] && !b.next) continue; else dated.push([b, y / INT[b.int][1]]); }
+    if (!num(b.amt) || (STEP[b.int] && !b.next)) drip += y / 365; else dated.push([E.dom[b.id] ? { ...b, dom: E.dom[b.id] } : b, y / INT[b.int][1]]); }
   const A = S.accounts.filter(a => a.type !== 'cc').map(a => ({ type: a.type, bal: num(a.bal), r: yld(a), cap: capOf(a), cur: 0, prev: 0 }));
   if (!A.length) A.push({ type: 'checking', bal: 0, r: 0, cap: Infinity, cur: 0, prev: 0 });
   const order = [...A].sort((a, b) => RANK[a.type] - RANK[b.type]), home = order[0], last = order[order.length - 1];
@@ -217,9 +254,9 @@ export function forecast(S, E, days, evDays, extra = 0) {
     const d = addD(t0, i), act = d >= base, ev = [], keep = i >= 0 && i <= evDays; let int = 0, cint = 0; short = 0;
     if (act) {
       if (i > 0 && d.getDate() === 1) for (const a of A) { a.prev += a.cur; a.cur = 0; }
-      if (hasPay && payOn(d, I)) { home.bal += check + xc; if (keep) ev.push(['Paycheck', check + xc]); }
+      if (hasPay && E.pay.on(d)) { home.bal += check + xc; if (keep) ev.push(['Regular deposit', check + xc]); }
       else if (!hasPay && extra && d.getDate() === 1) home.bal += extra;
-      if (rsWk > .005 && d.getDay() === +R.dow) { home.bal += rsWk; if (keep) ev.push(['Rideshare payout', rsWk]); }
+      if (rsWk > .005 && d.getDay() === E.dow) { home.bal += rsWk; if (keep) ev.push(['Rideshare payout', rsWk]); }
       for (const [b, a] of dated) if (dueOn(b, d)) { spend(a); if (keep) ev.push([b.name || 'Bill', -a]); }
       if (drip) spend(drip);
       const ds = iso(d); for (const o of S.once) if (o.date === ds && num(o.amt)) { spend(num(o.amt)); if (keep) ev.push([o.name || 'One-time cost', -num(o.amt)]); }

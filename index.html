@@ -75,6 +75,7 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
 .ents{margin:0 0 14px}.ent{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:4px 0;font-variant-numeric:tabular-nums}
 .ent span{flex:1}.ent small{color:var(--mute);display:block;font-size:13px}.ent b{font-size:18px}
 #newLine{margin-top:10px;padding:12px;background:var(--card);border-radius:6px}
+.miss-box{border:2px solid var(--neg);border-radius:6px;padding:12px 14px;margin:0 0 6px}.miss-box p{margin:0 0 8px}.miss-box .ent{border-color:var(--line)}.miss-box b{color:var(--neg)}.miss-box button{min-height:40px;padding:4px 14px;font-weight:700}
 .done{width:100%;max-width:420px;font-weight:700;min-height:52px}.done.on{background:var(--pos);border-color:var(--pos);color:var(--bg)}
 .bals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
 .trend{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.trend th,.trend td{text-align:end;padding:8px 6px;border-bottom:1px solid var(--line)}.trend th:first-child,.trend td:first-child{text-align:start}.trend th{font-weight:500;color:var(--mute);font-size:14px}
@@ -82,6 +83,7 @@ nav a.on{color:var(--ink);border-top-color:var(--acc)}
 </style>
 <div class="page" id="p-today">
   <section style="border:0"><div class="wrap">
+    <div id="missT"></div>
     <div class="daybar"><button type="button" id="dPrev" aria-label="Previous day">‹</button><input type="date" id="dDate" aria-label="Day"><button type="button" id="dNext" aria-label="Next day">›</button></div>
     <div class="strip" id="strip"></div>
     <p class="note" id="dayNote" style="margin:10px 0 0"></p>
@@ -296,9 +298,11 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
     <h2 id="chartH">6 Month Plan Forecast</h2>
     <p class="note rot">Turn your phone sideways for a bigger chart.</p>
     <div id="chartBox"><svg id="chart" role="img" aria-label="Line chart of the projected combined balance, day by day"></svg><div id="tip"></div></div>
+    <p class="note" style="margin:10px 0 0"><b>Solid:</b> where you're really headed. For every item it takes the higher spending and the lower income, from your plan or your log. <b>Dashed:</b> your plan, as typed in Setup. The shading is how much the plan flatters you.</p>
     <p class="note" id="chartNote"></p>
   </div></section>
   <section><div class="wrap">
+    <div id="missF"></div>
     <div id="run"></div>
     <div id="ovf"></div>
     <h2>The numbers</h2>
@@ -347,7 +351,7 @@ textarea{width:100%;min-height:110px;font:13px ui-monospace,monospace;padding:8p
 </div></nav>
 
 <script type="module">
-import * as X from './engine.js?v=3';
+import * as X from './engine.js?v=4';
 {
 const {num,D,iso,today,addD,addM,diff,dim,INT,STEP,PER,ONCE,RS,known,capOf,yld,lastDebt,planYear}=X;
 /* ---------- helpers ---------- */
@@ -389,10 +393,10 @@ function norm(T){
   T.mmAdded=T.ccAdded=1;T.rs={avg:'',days:'',dow:'2',...(T.rs||{})};delete T.rs.pen;T.goal??='';T.once??=[];return T;
 }
 const LKEY='budgetForecast.log';
-let S,LOG={},DEMO=false,EST,ACT,BK,CL=null;
+let S,LOG={},DEMO=false,EST,PLN,ACT,BK,CL=null;
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 S=norm(read(KEY));LOG=read(LKEY)||{};
-const calc=()=>{BK=X.book(LOG);EST=X.estimate(S,BK,today());ACT=X.actual(S,BK,today())}; /* EST looks ahead, ACT looks back */
+const calc=()=>{BK=X.book(LOG);EST=X.estimate(S,BK,today());PLN=X.plan(S);ACT=X.actual(S,BK,today())}; /* EST and PLN look ahead (realistic, planned), ACT looks back */
 const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));localStorage.setItem(LKEY,JSON.stringify(LOG))}catch(e){}};
 /* sample numbers are never saved or synced */
 const save=()=>{calc();if(DEMO)return;keep();if(CL)CL.push()};
@@ -400,7 +404,7 @@ calc();
 
 /* ---------- money math (engine.js), bound to this setup ---------- */
 const income=()=>X.income(S),hourlyGross=()=>X.hourlyGross(S),dda=()=>X.cash(S),owed=()=>X.owed(S);
-const yearly=b=>EST.lines[b.id]||0,billsYear=()=>EST.exp-EST.once;
+const yearly=b=>EST.lines[b.id]||0,billsYear=()=>EST.exp-EST.once; /* recurring only */
 const forecast=(days,ev,extra)=>X.forecast(S,EST,days,ev,extra);
 const goal=()=>num(S.goal)||80;
 
@@ -515,7 +519,7 @@ const tidy=()=>{const x=LOG[DAY];if(x&&!known(x)&&!Object.values(x.bal||{}).some
 const SRC={rideshare:'Rideshare earned',job:'Paycheck or regular deposit',other:'Other income',payout:'Rideshare payout landed'};
 const lineName=id=>id===ONCE?'One-off':(S.bills.find(b=>b.id===id)||{}).name||'Removed line';
 function renderToday(){
-  $('dDate').value=DAY;$('dDate').max=iso(today());$('dNext').disabled=DAY>=iso(today());
+  renderMissing('missT');$('dDate').value=DAY;$('dDate').max=iso(today());$('dNext').disabled=DAY>=iso(today());
   const x=LOG[DAY]||{},t0=today();
   let h='';for(let i=13;i>=0;i--){const d=addD(t0,-i),k=iso(d),y=LOG[k];h+=`<button type="button" data-day="${k}" class="${known(y)?'k':''}${k===DAY?' sel':''}" aria-label="${fmtD(d)}${known(y)?', logged':', not logged'}">${DOW[d.getDay()].slice(0,2)}<b>${d.getDate()}</b></button>`}
   $('strip').innerHTML=h;
@@ -564,6 +568,13 @@ function check(){
     :Math.abs(c.gap)<1?'<span class="under">✓ Your balances match what you logged.</span>':`<span class="over">${money(Math.abs(c.gap),1)} ${c.gap<0?"left your accounts that isn't logged":"came in that isn't logged"}</span> between ${fmtD(D(c.from))} and ${fmtD(D(c.to))}. A card interest charge or a purchase still pending can cause this.`;
   head();
 }
+/* bills and deposits the log should have by now */
+function renderMissing(id){const M=X.missing(S,BK,today());
+  $(id).innerHTML=M.length?`<div class="miss-box"><p><b>${M.length===1?'Something looks':'These look'} unlogged.</b> The forecast still counts ${M.length===1?'it':'them'}.</p>${M.map(m=>`<div class="ent"><span>${esc(m.name)}<small>${m.kind==='bill'?`Due ${fmtD(D(m.due))}`:'None in a while'}${m.last?`, last logged ${fmtD(D(m.last))}`:', never logged'}</small></span><button type="button" data-miss="${m.kind==='bill'?m.id:'job'}" data-due="${m.due}" data-amt="${m.amt??''}">Log it</button></div>`).join('')}</div>`:''}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-miss]');if(!b)return;const go=()=>{setDay(b.dataset.due);
+    if(b.dataset.miss==='job'){$('inSrc').value='job';$('inAmt').focus();$('inAmt').scrollIntoView({block:'center'})}
+    else{$('outBill').value=b.dataset.miss;$('outAmt').value=b.dataset.amt;$('outAmt').focus();$('outAmt').scrollIntoView({block:'center'})}};
+  if(cur==='today')go();else{location.hash='today';setTimeout(go,60)}});
 const setDay=d=>{if(!d||d>iso(today()))return;tidy();DAY=d;$('outBill').value='';renderToday()};
 $('dPrev').onclick=()=>setDay(iso(addD(D(DAY),-1)));$('dNext').onclick=()=>setDay(iso(addD(D(DAY),1)));$('dDate').onchange=e=>setDay(e.target.value||DAY);
 $('strip').onclick=e=>{const b=e.target.closest('[data-day]');if(b)setDay(b.dataset.day)};
@@ -647,7 +658,7 @@ $('onces').addEventListener('click',e=>{if(!e.target.closest('[data-del]'))retur
 $('addOnce').onclick=()=>{const o={id:uid(),name:'',amt:'',date:''};S.once.push(o);save();renderOnce();document.querySelector(`[data-id="${o.id}"] input`).focus()};
 
 /* ---------- summary ---------- */
-let F=[],N6=182,PO=-1,clockT=null,clocks=[];
+let F=[],FP=[],N6=182,PO=-1,clockT=null,clocks=[];
 /* In Time style readout counting down to a moment; all clocks share one timer */
 function drawClock(id,end){const el=$(id);if(!el)return;let s=Math.max(0,Math.floor((end-Date.now())/1000));const u=[[31536000,'yrs',2],[604800,'wks',2],[86400,'days',1],[3600,'hrs',2],[60,'min',2],[1,'sec',2]];
   el.innerHTML=u.map(([v,l,w],i)=>{const n=Math.floor(s/v);s-=n*v;return `${i?'<i>:</i>':''}<div>${String(n).padStart(w,'0')}<small>${l}</small></div>`}).join('')}
@@ -659,24 +670,24 @@ function needed(ok){
   while(hi-lo>10){const m=(lo+hi)/2;run(m)?hi=m:lo=m}return Math.ceil(hi/10)*10;
 }
 function renderSummary(){
+  renderMissing('missF');
   const t0=today();N6=diff(t0,addM(t0,6));
-  F=forecast(3660,N6);
+  F=forecast(3660,N6);FP=X.forecast(S,PLN,N6,-1);
   const ld=lastDebt(F);PO=ld<0?0:ld===F.length-1?-1:ld+1;
   const inc={net:EST.inc},by=billsYear(),cash=dda(),daily=by/365,target=by/2;
   const neg=F.findIndex(x=>x.short>0),sg=sugg(),off=S.accounts.filter(a=>(a.type==='checking'||a.type==='savings')&&capOf(a)!==sg);
   $('ovf').innerHTML=sg&&off.length?`<div><p>Set your account maximums. One month of bills is about <b>${money(sg)}</b>, a good maximum for checking and savings. ${off.length===1?esc(off[0].name||'One account')+' is':'Some accounts are'} set to something else.</p><button type="button" data-go="accounts">Go to Accounts</button></div>`:'';
   /* runaway: the card still carries a balance at the end of the 10-year run */
   if(PO<0){
-    const end=F.length-1,y1=diff(t0,addM(t0,12)),e1=needed(G=>lastDebt(G)<G.length-1),e2=needed(G=>lastDebt(G)<y1);
-    let when='';if(e1){const G=forecast(3660,-1,e1),p=lastDebt(G)+1;when=p===0?' With that, the card is paid off today and stays paid off.':` With that, the card is paid off on ${fmtD(G[p].d,1)} and stays paid off.`}
-    $('run').innerHTML=`<div><p><b>At this rate you can't earn your way back.</b> Bills and card interest outrun your income, so the credit card balance keeps growing: ${money(-F[y1].card)} a year from now and ${money(-F[end].card)} in 10 years.</p>
-      <p>${e1==null?'No realistic raise fixes this. The bills themselves need to come down.':`To get back on a path that pays it off, you need about <b>${money(e1)} more take-home a month</b>.${when}${e2?` To be card-free within a year: about <b>${money(e2)} more a month</b>.`:''}`}</p></div>`;
+    const y1=diff(t0,addM(t0,12)),e1=needed(G=>lastDebt(G)<G.length-1),e2=needed(G=>lastDebt(G)<y1);
+    $('run').innerHTML=`<div><p><b>At your current pace, the cards keep growing.</b> A year from now they'd be about ${money(-F[y1].card)}. That's what recent months lead to, not something that has already happened.</p>
+      <p>${e1==null?'More income alone would not fix this, so the bills need to come down too.':`What turns it around: about <b>${money(e1)} a month</b> in any mix of more income and less spending.${e2?` To clear the cards within a year, about <b>${money(e2)} a month</b>.`:''}`}</p></div>`;
   }else $('run').innerHTML='';
   drawChart(target,neg);
   const miss=S.bills.filter(b=>num(b.amt)&&STEP[b.int]&&!b.next).length;
   const notes=[];
   if(miss)notes.push(`${miss} bill${miss>1?'s have':' has'} no next due date, so ${miss>1?'they are':'it is'} left out of the day-by-day forecast.`);
-  if(EST.job>0&&S.income.freq!=='semimonthly'&&!S.income.next)notes.push('No next payday is set, so no paychecks are in the forecast.');
+  if(EST.job>0&&!EST.pay.has)notes.push('No next payday is set, so no paychecks are in the forecast.');
   $('chartNote').innerHTML=notes.map(n=>`<span class="warn">${n}</span>`).join(' ');
   /* stats */
   const yInt=F.slice(0,diff(t0,addM(t0,12))).reduce((a,x)=>a+x.int,0),inAll=inc.net+yInt;
@@ -727,7 +738,7 @@ function renderSummary(){
 
 function drawChart(target,neg){
   const svg=$('chart'),W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
-  const pts=F.slice(0,N6+1),vals=pts.map(p=>p.bal),cc=pts.some(p=>p.card<-0.005),cvals=cc?pts.map(p=>p.card):[],dlo=Math.min(0,...vals);
+  const pts=F.slice(0,N6+1),PL=FP.slice(0,N6+1),vals=[...pts,...PL].map(p=>p.bal),cc=[...pts,...PL].some(p=>p.card<-0.005),cvals=cc?[...pts,...PL].map(p=>p.card):[],dlo=Math.min(0,...vals);
   let lo=Math.min(0,...vals,...cvals),hi=Math.max(0,...vals);
   const showT=target>0&&target<=Math.max(hi,1)*1.6;if(showT)hi=Math.max(hi,target);
   if(hi===lo)hi=lo+100;
@@ -741,9 +752,9 @@ function drawChart(target,neg){
   /* month ticks */
   let lastX=-99;pts.forEach((p,i)=>{if(p.d.getDate()===1&&X(i)-lastX>44){lastX=X(i);g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt+ih}" stroke="var(--grid)"/><text x="${X(i)}" y="${H-7}" text-anchor="middle">${p.d.toLocaleDateString('en-US',{month:'short'})}</text>`}});
   if(showT)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(target)}" y2="${Y(target)}" stroke="var(--pos)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${pl+6}" y="${Y(target)-6}" style="fill:var(--pos)">6-month cushion ${short(target)}</text>`;
-  g+=`<path d="${pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p.bal).toFixed(1)).join('')}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`;
+  const PT=(A,k)=>A.map((p,i)=>X(i).toFixed(1)+' '+Y(p[k]).toFixed(1)),pair=(k,c)=>`<path d="M${PT(pts,k).join('L')}L${PT(PL,k).reverse().join('L')}Z" fill="${c}" opacity=".16"/><path d="M${PT(PL,k).join('L')}" fill="none" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 4" opacity=".8"/><path d="M${PT(pts,k).join('L')}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/>`;
+  if(cc)g+=pair('card','var(--card-c)');g+=pair('bal','var(--ink)');
   if(cc){
-    g+=`<path d="${pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p.card).toFixed(1)).join('')}" fill="none" stroke="var(--card-c)" stroke-width="2" stroke-linejoin="round"/>`;
     const y0=Y(pts[0].bal),mi=pts.reduce((m,p,i)=>p.card<pts[m].card?i:m,0),mx=X(mi),c0=Y(pts[mi].card),below=c0+18<pt+ih,rt=mx<W-120;
     g+=`<text class="h" x="${W-pr}" y="${Y(pts[pts.length-1].bal)-8}" text-anchor="end" style="fill:var(--ink);font-weight:700">Cash</text><text class="h" x="${Math.max(pl+6,mx+(rt?6:-6))}" y="${below?c0+18:c0-8}" text-anchor="${rt||mx-90<pl?'start':'end'}" style="fill:var(--ink);font-weight:700">Credit card</text>`;
     const po=PO>0&&PO<=N6?PO:-1;
@@ -758,7 +769,7 @@ function drawChart(target,neg){
   const tip=$('tip');
   const show=e=>{const r=svg.getBoundingClientRect(),i=Math.round(Math.min(1,Math.max(0,(e.clientX-r.left-pl)/iw))*(pts.length-1)),p=pts[i];
     const hx=$('hx'),hd=$('hd');hx.setAttribute('x1',X(i));hx.setAttribute('x2',X(i));hx.setAttribute('visibility','visible');hd.setAttribute('cx',X(i));hd.setAttribute('cy',Y(p.bal));hd.setAttribute('visibility','visible');
-    tip.innerHTML=`${esc(fmtD(p.d,1))}<br><b>${money(p.bal,1)}</b>${p.card<-0.005?` <span style="opacity:.75">· card ${money(p.card,1)}</span>`:''}`+p.ev.slice(0,6).map(([n,v])=>v==null?`<br><b>${esc(n)}</b>`:`<br>${esc(n)} ${v>0?'+':''}${money(v,1)}`).join('')+(p.ev.length>6?`<br>+${p.ev.length-6} more`:'')+`<br><span style="opacity:.75">${Object.entries(TYPES).filter(([k])=>k!=='cc'&&S.accounts.some(a=>a.type===k)).map(([k,v])=>`${v} ${money(p.parts[k])}`).join(' · ')}</span>`;
+    tip.innerHTML=`${esc(fmtD(p.d,1))}<br><b>${money(p.bal,1)}</b>${p.card<-0.005?` <span style="opacity:.75">· card ${money(p.card,1)}</span>`:''}${PL[i]?`<br><span style="opacity:.75">Plan ${money(PL[i].bal,1)}${PL[i].card<-0.005?` · card ${money(PL[i].card,1)}`:''}</span>`:''}`+p.ev.slice(0,6).map(([n,v])=>v==null?`<br><b>${esc(n)}</b>`:`<br>${esc(n)} ${v>0?'+':''}${money(v,1)}`).join('')+(p.ev.length>6?`<br>+${p.ev.length-6} more`:'')+`<br><span style="opacity:.75">${Object.entries(TYPES).filter(([k])=>k!=='cc'&&S.accounts.some(a=>a.type===k)).map(([k,v])=>`${v} ${money(p.parts[k])}`).join(' · ')}</span>`;
     tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.min(Math.max(X(i)+(X(i)>W/2?-tw-12:12),0),W-tw)+'px';tip.style.top=pt+'px'};
   svg.onpointermove=show;svg.onpointerdown=show;
   svg.onpointerleave=()=>{tip.style.display='none';$('hx')?.setAttribute('visibility','hidden');$('hd')?.setAttribute('visibility','hidden')};
@@ -840,7 +851,7 @@ $('sample').onclick=()=>{
   const by=n=>S.bills.find(b=>b.name===n).id;
   for(let i=-75;i<0;i++){const d=addD(t0,i),x={in:[],out:[],done:true},r=k=>Math.abs(Math.sin(i*k))*2;
     if(d.getDay()>1&&!(i>-20&&i%4===0))x.in.push({id:uid(),src:'rideshare',amt:(80+30*r(3)).toFixed(2)});
-    if(d.getDate()===1)x.out.push({id:uid(),bill:by('Rent'),amt:'1180'});if(d.getDay()===5)x.out.push({id:uid(),bill:by('Groceries'),amt:(80+25*r(5)).toFixed(2)});
+    for(const b of S.bills)if(b.int==='monthly'&&num(b.amt)&&d.getDate()===+b.dom)x.out.push({id:uid(),bill:b.id,amt:b.amt});if(d.getDay()===5)x.out.push({id:uid(),bill:by('Groceries'),amt:(80+25*r(5)).toFixed(2)});
     if(i%2)x.out.push({id:uid(),bill:cof.id,amt:(5+2*r(7)).toFixed(2)});LOG[iso(d)]=x}
   let f=addD(t0,1);while(f.getDay()!==5)f=addD(f,1);
   S.income={mode:'salary',salary:'34000',rate:'',hours:'40',net:'',netPer:'year',freq:'biweekly',next:iso(f)};
