@@ -774,7 +774,7 @@ let IMP=null,UNDO=null;
 const same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
 $('impF').onchange=async e=>{const f=e.target.files[0];if(!f)return;IMP=null;$('impM').textContent='';
   try{const p=JSON.parse(await f.text());if(p.kind!=='budget-checkbook'||!p.days)throw 0;IMP=p}catch(x){$('impP').hidden=true;$('impM').textContent="That isn't a check book file.";return}
-  const k=Object.keys(IMP.days).sort(),o=k.flatMap(d=>IMP.days[d].out||[]),i=k.flatMap(d=>IMP.days[d].in||[]),fresh_=(IMP.lines||[]).filter(l=>!S.bills.some(b=>same(b.name,l.name))),t=a=>a.reduce((q,x)=>q+num(x.amt),0);
+  const k=Object.keys(IMP.days).sort(),o=k.flatMap(d=>IMP.days[d].out||[]),i=k.flatMap(d=>IMP.days[d].in||[]),fresh_=(IMP.lines||[]).filter(l=>!S.bills.some(b=>same(b.name,l.name)||(l.was&&same(b.name,l.was)))),t=a=>a.reduce((q,x)=>q+num(x.amt),0);
   $('impT').innerHTML=`<b>${fmtD(D(k[0]),1)} to ${fmtD(D(k[k.length-1]),1)}</b><br>${o.length} purchases, ${money(t(o),1)}<br>${i.length} deposits, ${money(t(i),1)}${fresh_.length?`<br>New lines: ${fresh_.map(l=>esc(l.name)).join(', ')}`:''}`;
   $('impIncL').hidden=!IMP.income;$('impIncT').textContent=IMP.incomeNote||'Use the income settings in this file';$('impP').hidden=false};
 $('impNo').onclick=()=>{IMP=null;$('impP').hidden=true;$('impF').value=''};
@@ -782,7 +782,7 @@ $('impGo').onclick=()=>{if(!IMP)return;UNDO=JSON.stringify({S,LOG});
   for(const d in LOG){const x=LOG[d],had=(x.in||[]).concat(x.out||[]).some(q=>q.imp);if(!had&&!x.impDone)continue;x.in=(x.in||[]).filter(q=>!q.imp);x.out=(x.out||[]).filter(q=>!q.imp);if(x.impDone){delete x.impDone;x.done=false}
     if(!known(x)&&!Object.values(x.bal||{}).some(v=>v!==''&&v!=null))delete LOG[d]}
   const id={once:ONCE};
-  for(const l of IMP.lines||[]){let b=S.bills.find(q=>same(q.name,l.name));
+  for(const l of IMP.lines||[]){let b=S.bills.find(q=>same(q.name,l.name));if(!b&&l.was&&(b=S.bills.find(q=>same(q.name,l.was))))b.name=l.name;
     if(!b){let c=S.cats.find(q=>same(q.name,l.cat));if(!c){const used=new Set(S.cats.map(q=>q.s));let n=0;while(used.has(n))n++;c={id:uid(),name:l.cat,s:n};S.cats.push(c)}b=B(c.id,l.name);S.bills.push(b)}
     if(l.plan&&!num(b.amt))Object.assign(b,l.plan);id[l.name]=b.id}
   for(const d in IMP.days){const y=IMP.days[d],x=LOG[d]??={in:[],out:[],done:false,bal:{}};
